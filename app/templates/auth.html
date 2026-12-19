@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Create an account' if mode == 'register' else 'Log in' }} · VSME Report Copilot{% endblock %}
+{% block content %}
+<article class="narrow">
+  <h2>{{ 'Create your account' if mode == 'register' else 'Log in' }}</h2>
+  {% if error %}<p class="error">{{ error }}</p>{% endif %}
+  <form method="post" action="/{{ mode }}">
+    <label>Email <input type="email" name="email" value="{{ email or '' }}" required autocomplete="email"></label>
+    <label>Password
+      <input type="password" name="password" required minlength="10" autocomplete="{{ 'new-password' if mode == 'register' else 'current-password' }}">
+      {% if mode == 'register' %}<small>At least 10 characters.</small>{% endif %}
+    </label>
+    <button type="submit">{{ 'Create account' if mode == 'register' else 'Log in' }}</button>
+  </form>
+  {% if mode == 'register' %}
+    <p><small>Already have an account? <a href="/login">Log in</a></small></p>
+  {% else %}
+    <p><small>New here? <a href="/register">Create an account</a></small></p>
+  {% endif %}
+</article>
+{% endblock %}

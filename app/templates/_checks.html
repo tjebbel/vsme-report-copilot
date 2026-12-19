@@ -1,0 +1,8 @@
+<div id="checks"{% if oob %} hx-swap-oob="true"{% endif %}>
+  {% if checks %}
+  <article class="checks">
+    <strong>Consistency checks</strong>
+    <ul>{% for issue in checks %}<li>{{ issue }}</li>{% endfor %}</ul>
+  </article>
+  {% endif %}
+</div>

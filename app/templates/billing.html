@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Plan · VSME Report Copilot{% endblock %}
+{% block content %}
+<h2>Your plan</h2>
+<p>You are on the <strong>{{ usage.plan_name }}</strong> plan: {{ usage.drafts_used }} of {{ usage.drafts_limit }} AI drafts and {{ usage.reviews_used }} of {{ usage.reviews_limit }} AI reviews used this month. Drafts replayed from the cache are free.</p>
+<p class="notice">Demo billing: switching plans here takes no payment.</p>
+<div class="grid">
+  {% for plan in plans %}
+  <article>
+    <header><strong>{{ plan.name }}</strong> · €{{ plan.price_eur_month }} per month</header>
+    <ul>
+      <li>{{ plan.companies }} compan{{ 'y' if plan.companies == 1 else 'ies' }}</li>
+      <li>{{ plan.drafts_per_month }} AI drafts per month</li>
+      <li>{{ plan.reviews_per_month }} AI data reviews per month</li>
+    </ul>
+    {% if plan.key == usage.plan %}
+      <button disabled>Current plan</button>
+    {% else %}
+      <form method="post" action="/billing/plan"><input type="hidden" name="plan" value="{{ plan.key }}"><button type="submit">Switch to {{ plan.name }}</button></form>
+    {% endif %}
+  </article>
+  {% endfor %}
+</div>
+{% endblock %}

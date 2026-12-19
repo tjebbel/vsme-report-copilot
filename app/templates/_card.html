@@ -1,0 +1,48 @@
+<article id="card-{{ c.d.code }}" class="disclosure">
+  <header>
+    <strong>{{ c.d.code }} {{ c.d.title }}</strong>
+    <span class="badge{{ ' complete' if c.filled == c.required }}">{{ c.filled }}/{{ c.required }} required</span>
+    {% if saved %}<span class="badge saved">saved</span>{% endif %}
+    <br><small>{{ c.d.summary }}</small>
+  </header>
+
+  <details{% if c.opened %} open{% endif %}>
+    <summary>Data</summary>
+    <form hx-post="/reports/{{ report.id }}/disclosures/{{ c.d.code }}" hx-target="#card-{{ c.d.code }}" hx-swap="outerHTML">
+      {% for f in c.d.fields %}
+        {% set value = c['values'][f.key] %}
+        <label>
+          {{ f.label }}{% if f.unit %} <small>({{ f.unit }})</small>{% endif %}{% if f.key in c.required_keys %} <span class="required">*</span>{% endif %}
+          {% if f.kind == 'bool' %}
+            <select name="{{ f.key }}">
+              <option value=""></option>
+              <option value="yes"{% if value == 'yes' %} selected{% endif %}>Yes</option>
+              <option value="no"{% if value == 'no' %} selected{% endif %}>No</option>
+            </select>
+          {% elif f.kind == 'choice' %}
+            <select name="{{ f.key }}">
+              <option value=""></option>
+              {% for choice in f.choices %}<option{% if value == choice %} selected{% endif %}>{{ choice }}</option>{% endfor %}
+            </select>
+          {% elif f.kind == 'text' %}
+            <textarea name="{{ f.key }}" rows="2">{{ value }}</textarea>
+          {% else %}
+            <input name="{{ f.key }}" value="{{ value }}" inputmode="decimal" autocomplete="off"{% if c.errors.get(f.key) %} aria-invalid="true"{% endif %}>
+          {% endif %}
+          {% if c.errors.get(f.key) %}<small class="error">{{ c.errors[f.key] }}</small>{% elif f.help %}<small>{{ f.help }}</small>{% endif %}
+        </label>
+      {% endfor %}
+      <button type="submit" class="secondary compact">Save {{ c.d.code }}</button>
+    </form>
+  </details>
+
+  <footer class="draft">
+    <button class="compact" data-url="/api/reports/{{ report.id }}/disclosures/{{ c.d.code }}/draft" data-target="draft-{{ c.d.code }}" onclick="streamDraft(this)">Draft {{ c.d.code }} with AI</button>
+    <div id="draft-{{ c.d.code }}" class="draft-text">{{ c.draft.text if c.draft else '' }}</div>
+    <small id="draft-{{ c.d.code }}-meta" class="meta">{% if c.draft and c.draft.unverified %}Check these numbers, they are not in your data: {{ c.draft.unverified | join(', ') }}{% endif %}</small>
+  </footer>
+</article>
+{% if oob %}
+  {% include "_overall.html" %}
+  {% include "_checks.html" %}
+{% endif %}

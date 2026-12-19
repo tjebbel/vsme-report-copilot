@@ -1,0 +1,48 @@
+:root:not([data-theme=dark]),
+[data-theme=light] {
+  --accent: #2f7d4f;
+  --pico-primary: #2f7d4f;
+  --pico-primary-background: #2f7d4f;
+  --pico-primary-border: #2f7d4f;
+  --pico-primary-underline: rgba(47, 125, 79, 0.5);
+  --pico-primary-hover: #246640;
+  --pico-primary-hover-background: #246640;
+  --pico-primary-hover-border: #246640;
+  --pico-primary-hover-underline: #246640;
+  --pico-primary-focus: rgba(47, 125, 79, 0.35);
+  --pico-primary-inverse: #fff;
+}
+
+.brand { text-decoration: none; }
+.hero { padding: 2rem 0 1rem; }
+.hero .lead { font-size: 1.15rem; max-width: 46rem; }
+.narrow { max-width: 28rem; margin: 2rem auto; }
+.inline { display: inline; margin: 0; }
+.inline-form { display: flex; gap: 0.5rem; align-items: center; margin: 0.75rem 0 0; }
+.inline-form input[type=number] { width: 7rem; flex: 0 0 7rem; margin: 0; padding: 0.3rem 0.6rem; height: auto; }
+.inline-form button { width: auto; flex: 0 0 auto; margin: 0; }
+.compact { padding: 0.3rem 0.8rem; font-size: 0.9rem; width: auto; margin: 0; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; margin-bottom: 1rem; }
+.report-row { display: grid; grid-template-columns: 9rem 1fr 14rem; gap: 1rem; align-items: center; }
+.report-row progress { margin: 0; }
+
+.error { color: #b3261e; }
+.notice { background: #fff6dd; padding: 0.5rem 0.75rem; border-radius: 0.4rem; }
+.required { color: #b3261e; }
+
+.badge { display: inline-block; font-size: 0.75rem; padding: 0.1rem 0.5rem; border-radius: 1rem; background: #eceff1; margin-left: 0.4rem; }
+.badge.complete, .badge.saved { background: #dff3e6; color: #1e5c36; }
+.badge.high { background: #fde2e1; color: #8c1d18; }
+.badge.medium { background: #fff1cc; color: #7a5600; }
+.badge.low { background: #e6eef8; color: #24466e; }
+
+.disclosure details { margin-bottom: 0.5rem; }
+.disclosure form label { margin-bottom: 0.25rem; }
+.draft-text { white-space: pre-wrap; margin-top: 0.75rem; line-height: 1.55; }
+.draft-text:empty { display: none; }
+.draft-text.streaming::after { content: "▍"; animation: blink 1s step-end infinite; }
+.meta { display: block; margin-top: 0.4rem; color: #7a5600; }
+.checks { border-left: 4px solid #e0a800; }
+.review { border-left: 4px solid var(--accent); }
+
+@keyframes blink { 50% { opacity: 0; } }

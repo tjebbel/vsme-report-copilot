@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Dashboard · VSME Report Copilot{% endblock %}
+{% block content %}
+<h2>Dashboard</h2>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+
+<div class="grid">
+  <article>
+    <header>AI drafts this month</header>
+    <progress value="{{ usage.drafts_used }}" max="{{ usage.drafts_limit }}"></progress>
+    <small>{{ usage.drafts_used }} of {{ usage.drafts_limit }} on the {{ usage.plan_name }} plan</small>
+  </article>
+  <article>
+    <header>AI data reviews this month</header>
+    <progress value="{{ usage.reviews_used }}" max="{{ usage.reviews_limit }}"></progress>
+    <small>{{ usage.reviews_used }} of {{ usage.reviews_limit }} · <a href="/billing">change plan</a></small>
+  </article>
+</div>
+
+{% for item in companies %}
+<article>
+  <header>
+    <strong>{{ item.company.name }}</strong>
+    <small> · {{ item.company.sector or 'sector not set' }} · {{ item.company.country }}</small>
+  </header>
+  {% for r in item.reports %}
+    <div class="report-row">
+      <a href="/reports/{{ r.report.id }}"><strong>Report {{ r.report.year }}</strong></a>
+      <progress value="{{ r.pct }}" max="100"></progress>
+      <small>{{ r.pct }}% of required datapoints</small>
+    </div>
+  {% else %}
+    <p><small>No reports yet.</small></p>
+  {% endfor %}
+  <form method="post" action="/companies/{{ item.company.id }}/reports" class="inline-form">
+    <input type="number" name="year" value="2026" min="2020" max="2100" aria-label="Reporting year" required>
+    <button type="submit" class="secondary compact">New report</button>
+  </form>
+</article>
+{% endfor %}
+
+{% if can_add_company %}
+<article>
+  <header><strong>Add a company</strong></header>
+  <form method="post" action="/companies">
+    <div class="grid">
+      <label>Name <input name="name" required maxlength="200"></label>
+      <label>Sector <input name="sector" placeholder="e.g. Bakery, logistics, IT services"></label>
+      <label>Country <input name="country" value="Netherlands"></label>
+    </div>
+    <button type="submit">Add company</button>
+  </form>
+</article>
+{% else %}
+<p><small>Your plan allows {{ usage.companies_limit }} compan{{ 'y' if usage.companies_limit == 1 else 'ies' }}. <a href="/billing">Upgrade</a> to add more.</small></p>
+{% endif %}
+{% endblock %}

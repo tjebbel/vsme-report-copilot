@@ -1,0 +1,17 @@
+<article class="review">
+  <strong>AI data review</strong>
+  {% if error %}
+    <p class="error">{{ error }}</p>
+  {% else %}
+    <p>{{ result.summary }}</p>
+    {% if result.issues %}
+      <ul>
+        {% for issue in result.issues %}
+          <li><span class="badge {{ issue.severity }}">{{ issue.severity }}</span> <strong>{{ issue.disclosure }}</strong> {{ issue.message }}</li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p><small>No issues found.</small></p>
+    {% endif %}
+  {% endif %}
+</article>

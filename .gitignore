@@ -1,0 +1,23 @@
+# secrets
+.env
+.env.*
+!.env.example
+
+# python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+build/
+dist/
+
+# local database
+*.db
+*.sqlite3
+
+# os / editors
+.DS_Store
+.vscode/
+.idea/

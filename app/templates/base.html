@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}VSME Report Copilot{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='vendor/pico-2.1.1.min.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', path='app.css') }}">
+  <script src="{{ url_for('static', path='vendor/htmx-2.0.4.min.js') }}" defer></script>
+  <script src="{{ url_for('static', path='app.js') }}" defer></script>
+</head>
+<body>
+  <header class="container">
+    <nav>
+      <ul><li><a href="/" class="brand">🌱 <strong>VSME Report Copilot</strong></a></li></ul>
+      <ul>
+        {% if user %}
+          <li><a href="/dashboard">Dashboard</a></li>
+          <li><a href="/billing">Plan: {{ plan_name }}</a></li>
+          <li><form method="post" action="/logout" class="inline"><button class="secondary outline compact">Log out</button></form></li>
+        {% else %}
+          <li><a href="/login">Log in</a></li>
+          <li><a href="/register" role="button" class="compact">Start free</a></li>
+        {% endif %}
+      </ul>
+    </nav>
+  </header>
+  <main class="container">
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="container">
+    <small>Drafts are written with AI from the data you enter and nothing else. Check them, and the official Voluntary Standard (Delegated Regulation (EU) 2026/1560), before you publish. <a href="/docs">API</a></small>
+  </footer>
+</body>
+</html>

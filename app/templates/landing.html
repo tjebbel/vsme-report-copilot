@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="hero">
+  <h1>Your VSME sustainability report, drafted from your own data</h1>
+  <p class="lead">Banks, investors and large customers ask small companies for sustainability data. The EU Voluntary Standard (VSME) is the format they should ask in. Enter your numbers once; the copilot checks them, calculates what can be calculated and drafts each section of the Basic Module, live, without inventing a single figure.</p>
+  <p><a href="/register" role="button">Start free</a> <a href="/login" role="button" class="secondary outline">Log in</a></p>
+</section>
+
+<div class="grid">
+  <article>
+    <h3>1. Enter your data</h3>
+    <p>Eleven short forms, B1 to B11: energy, emissions, workforce, waste. Dutch number formats welcome.</p>
+  </article>
+  <article>
+    <h3>2. Let it check</h3>
+    <p>Instant consistency checks, GHG intensity and renewable share calculated, and an AI review of gaps on request.</p>
+  </article>
+  <article>
+    <h3>3. Draft and export</h3>
+    <p>Each section is written while you watch. Numbers that do not come from your data are flagged. Export to Markdown.</p>
+  </article>
+</div>
+
+<h2>Plans</h2>
+<div class="grid">
+  {% for plan in plans %}
+  <article>
+    <header><strong>{{ plan.name }}</strong> · €{{ plan.price_eur_month }} per month</header>
+    <ul>
+      <li>{{ plan.companies }} compan{{ 'y' if plan.companies == 1 else 'ies' }}</li>
+      <li>{{ plan.drafts_per_month }} AI drafts per month</li>
+      <li>{{ plan.reviews_per_month }} AI data reviews per month</li>
+    </ul>
+  </article>
+  {% endfor %}
+</div>
+{% endblock %}

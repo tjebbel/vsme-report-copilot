@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}{{ report.company.name }} {{ report.year }} · VSME Report Copilot{% endblock %}
+{% block content %}
+<hgroup>
+  <h2>{{ report.company.name }}: sustainability report {{ report.year }}</h2>
+  <p>Basic Module of the EU Voluntary Standard (VSME) · {% include "_overall.html" %}</p>
+</hgroup>
+
+<div class="toolbar">
+  <a href="/reports/{{ report.id }}/export.md" role="button" class="secondary outline compact">Export Markdown</a>
+  <button class="secondary compact" hx-post="/reports/{{ report.id }}/review" hx-target="#review" hx-indicator="#review-spinner">Check my data with AI</button>
+  <small>{{ usage.drafts_used }}/{{ usage.drafts_limit }} drafts and {{ usage.reviews_used }}/{{ usage.reviews_limit }} reviews used this month</small>
+  <span id="review-spinner" class="htmx-indicator" aria-busy="true">Reviewing...</span>
+</div>
+
+{% include "_checks.html" %}
+<div id="review"></div>
+
+{% for c in cards %}
+  {% include "_card.html" %}
+{% endfor %}
+{% endblock %}
