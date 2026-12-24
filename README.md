@@ -9,11 +9,17 @@ Banks, investors and large customers ask SMEs for sustainability data, and since
 1. **Sign up** and add the company.
 2. **Enter the data** in eleven short forms. Dutch number formats such as `2.400.000` and `420,5` are understood.
 3. **See what is missing and what does not add up**: completeness per disclosure, consistency checks, and derived values such as GHG intensity and the renewable share, calculated in code rather than by the model.
-4. **Draft each section with AI**, streamed word by word. The model only sees that company's data, and any number in the draft that is not in the data is flagged.
+4. **Draft each section with AI**, in English or Dutch, streamed word by word. The model only sees that company's data, and any number in the draft that is not in the data is flagged.
 5. **Check the data with an AI review agent** that reads the disclosures through tools, recalculates sums and flags problems.
-6. **Export** the report as Markdown.
+6. **Export** to **EFRAG's official VS Digital Template**, ready for EFRAG's free converter to Inline XBRL, or as Markdown.
 
-Plans limit AI use per month, every request is rate limited, and drafts of unchanged data are replayed from a cache at no cost.
+Plans limit AI use per month, upgrades go through Stripe Checkout (test mode), every request is rate limited, every LLM call is traced with its tokens and cost, and drafts of unchanged data are replayed from a cache at no cost.
+
+## Why export to EFRAG's template
+
+A report only helps an SME if the bank or customer can use it. Large companies may not ask SMEs in their value chain for more than the Voluntary Standard covers (the value-chain cap), and EFRAG publishes a Digital Template in Excel, a licence-free XBRL taxonomy, and a converter that turns a filled template into machine-readable Inline XBRL, open source under the MIT licence, so software can build on them. Dutch banks have worked together since 2023 on uniform ESG data definitions, so that clients are not asked for the same data in different ways (the NVB's ESG Data project, run by SBR Nexus since 2025).
+
+So the copilot writes the company's Basic Module data into the official **VS Digital Template 2.0.1** (published 1 December 2026), cell by cell, under the XBRL element names EFRAG's converter reads. It fills 20+ datapoints, from B1 company size to B11 fines, and lists what is left for Excel: the entity identifier, fuel quantities for the template's converter sheet, waste by EU waste code, and rates such as the pay gap that the template calculates itself. Values go straight into the sheet XML, because round-tripping the workbook through a spreadsheet library drops its dropdowns and checks. A CI job opens the export in LibreOffice and confirms that the template's own formulas compute the right totals from the exported inputs.
 
 ## Architecture
 
@@ -35,9 +41,11 @@ flowchart TD
 | API gateway | [`app/gateway.py`](app/gateway.py) | Argon2 password hashing, JWT in an httpOnly cookie or a bearer header, per-user rate limits (Redis when configured), request ids and timing logs |
 | Business logic API | [`app/services/reports.py`](app/services/reports.py), [`app/vsme.py`](app/vsme.py) | The B1 to B11 datapoint model, validation, completeness with size-dependent requirements, derived metrics, consistency checks, export |
 | AI agent service | [`app/services/ai.py`](app/services/ai.py) | Streamed drafting from the data only, a number check on every draft, and a review agent with `get_disclosure`, `calculate` and `flag_issue` tools |
-| Billing service | [`app/services/billing.py`](app/services/billing.py) | Free and Pro plans, monthly usage per user, 402 when a limit is reached |
+| Billing service | [`app/services/billing.py`](app/services/billing.py), [`app/services/payments.py`](app/services/payments.py) | Free and Pro plans, monthly usage per user, 402 when a limit is reached; Stripe Checkout, customer portal and signed webhooks |
 | Data and storage | [`app/models.py`](app/models.py), [`app/db.py`](app/db.py) | SQLAlchemy 2.0 on SQLite locally or PostgreSQL in Docker; Redis for shared rate limits |
 | Live UI response | [`app/routers/api.py`](app/routers/api.py), [`app/static/app.js`](app/static/app.js) | Server-sent events over a POST request, rendered token by token |
+| Observability | [`app/telemetry.py`](app/telemetry.py) | One span per LLM call with OpenTelemetry GenAI attributes (model, input and output tokens, latency, time to first token, cost); OTLP export when configured |
+| Report export | [`app/services/efrag_template.py`](app/services/efrag_template.py) | Fills EFRAG's VS Digital Template; Markdown export in `reports.py` |
 | Pages | [`app/routers/web.py`](app/routers/web.py), [`app/templates/`](app/templates) | Server-rendered with Jinja and HTMX: forms save in place and update the completeness header |
 
 The JSON API is documented at `/docs` (OpenAPI).
@@ -46,7 +54,9 @@ The JSON API is documented at `/docs` (OpenAPI).
 
 * **The model writes, the code calculates.** Totals, shares and GHG intensity come from Python; the prompt hands them to the model as given values. A number check compares every figure in the draft with the data and flags the rest.
 * **Pay only for new work.** A draft is keyed by a hash of its inputs, model and prompt version. Unchanged data replays the stored draft without an LLM call or a credit.
-* **Fair metering.** Usage is reserved before the AI call, so parallel requests cannot overrun a plan, and refunded when the call fails.
+* **Fair metering.** Usage is reserved before the AI call, so parallel requests cannot overrun a plan, and refunded when the call fails. This is the credit-reservation pattern Stripe recommends for AI products.
+* **Only Stripe can upgrade a plan.** The plan changes when a signed webhook arrives (HMAC-SHA256, five-minute tolerance), never on the redirect back from Checkout, and each event is applied once because Stripe retries. Without Stripe keys the app runs in demo mode.
+* **Cost is a first-class metric.** Every usage event stores input and output tokens and their cost at your configured prices, and every LLM call is a `gen_ai` span that any OpenTelemetry backend can show. The billing page shows the month's AI spend.
 * **Private by default.** Someone else's report returns 404, not 403, so ids cannot be probed. API keys and the session secret live in `.env`.
 * **Streaming that survives proxies.** Drafts are server-sent events over `fetch` and `POST` (a credit-spending action should not be a `GET`), with `X-Accel-Buffering: no` for nginx.
 * **One language, few moving parts.** Python on the server, HTMX for interactivity, no build step. CSS and JavaScript libraries are bundled, so pages work without third-party CDNs.
@@ -74,6 +84,19 @@ docker compose up --build
 
 Compose starts the app, PostgreSQL 16 and Redis 7 and wires them together through `DATABASE_URL` and `REDIS_URL`.
 
+### Stripe test mode
+
+```bash
+# .env: STRIPE_SECRET_KEY=sk_test_..., STRIPE_PRICE_PRO=price_..., STRIPE_WEBHOOK_SECRET=whsec_...
+stripe listen --forward-to localhost:8000/api/billing/webhook
+```
+
+The Pro button then opens Stripe Checkout; pay with a test card and the webhook upgrades the account. Use test-mode keys only; going live also needs VAT settings, invoices and terms.
+
+### Tracing
+
+`pip install -e ".[otel]"` and set `OTEL_EXPORTER_OTLP_ENDPOINT` (or `OTEL_TRACES_EXPORTER=console`) to send a span per LLM call to Jaeger, Grafana Tempo, Langfuse or Datadog. Without it, spans are logged as one JSON line each.
+
 ### Choose a model
 
 `LLM_PROVIDER=anthropic` (default, `claude-sonnet-5-5`), `openai` (`gpt-5-mini`) or `ollama` (free and local, `qwen2.5:7b`), with `LLM_MODEL` to override.
@@ -92,31 +115,42 @@ curl -X POST localhost:8000/api/companies/1/reports -H "$AUTH" -H 'content-type:
 curl -X PUT localhost:8000/api/reports/1/disclosures/B3 -H "$AUTH" -H 'content-type: application/json' \
      -d '{"values": {"electricity_mwh": "180", "fuels_mwh": "420,5", "scope1_tco2e": "76", "scope2_location_tco2e": "54"}}'
 curl -N -X POST localhost:8000/api/reports/1/disclosures/B3/draft -H "$AUTH"    # streams events
+curl -X PATCH localhost:8000/api/reports/1 -H "$AUTH" -H 'content-type: application/json' -d '{"language": "nl"}'   # Dutch drafts
+curl -o report.xlsx localhost:8000/api/reports/1/export.xlsx -H "$AUTH"          # EFRAG VS Digital Template
 ```
 
 ## Tests
 
 ```bash
-pytest
+pytest                                                     # SQLite
+TEST_DATABASE_URL=postgresql+psycopg://user@host/db pytest  # the same suite on PostgreSQL
+ruff check .
 ```
 
-18 tests, without an API key: a scripted stand-in for the LLM drives streaming, the cache, the number check, quotas, rate limits, refunds on failure, the review agent's tool loop and the HTMX pages.
+32 tests, without an API key: a scripted stand-in for the LLM drives streaming, the cache, the number check, quotas, rate limits, refunds on failure, the review agent's tool loop, Dutch drafts and the HTMX pages. Stripe webhooks are tested with signed, tampered, replayed and duplicate events. The EFRAG export is checked for structure (formulas, dropdowns and named ranges untouched) and, where LibreOffice is installed, for the template's own calculations. CI runs the suite on Python 3.12 and 3.13, against PostgreSQL 16, and the LibreOffice check.
 
 ## Limits
 
-* **Billing is a demo.** Switching plans takes no payment; Stripe Checkout and webhooks are the next step.
+* Stripe runs in test mode; live payments also need VAT handling, invoices and terms of service.
 * No email verification or password reset yet.
 * Cookie sessions rely on `SameSite=Lax` against cross-site form posts; add CSRF tokens before exposing forms to third-party embeds.
-* Only the Basic Module, in English. The forms are a plain-language selection of its datapoints: check the official text before filing.
+* Only the Basic Module. The forms are a plain-language selection of its datapoints, and the template export covers the datapoints the forms collect: check the official text and EFRAG's validation sheet before filing.
 * No vector database: drafting works from structured data, so it does not need retrieval. The [ESG RAG assistant](https://github.com/tjebbel/esg-rag-assistant) covers search over the standard's text.
 
 ## Ideas to extend
 
-* Stripe Checkout and webhook-driven plan changes.
-* The Comprehensive Module (C1 to C9) and Dutch-language drafts.
-* PDF export, and a share link for a bank or a customer.
+* The Comprehensive Module (C1 to C9), and the remaining Basic Module tables (sites, waste by code, fuels) in the template export.
+* Run EFRAG's converter in the app to deliver the Inline XBRL file directly, and a share link for a bank or a customer.
+* Usage-based billing with Stripe meters for AI drafts beyond the plan.
 * Ask the ESG RAG assistant for guidance next to each form.
+
+## Sources
+
+* [EFRAG: VS Digital Template and XBRL Taxonomy](https://www.efrag.org/en/vs-digital-template-and-xbrl-taxonomy) and the [Digital-Template-to-XBRL converter](https://github.com/EFRAG-EU/Digital-Template-to-XBRL-Converter) (MIT)
+* [Ondernemersplein: CSRD voor mkb-bedrijven](https://ondernemersplein.overheid.nl/duurzaam-ondernemen/duurzame-bedrijfsvoering/csrd-voor-mkb-bedrijven-dit-moet-u-weten/) (value-chain cap) and [Accountancy Vanmorgen on the NVB ESG Data project](https://www.accountancyvanmorgen.nl/?p=135005)
+* [Stripe: usage-based billing for AI companies](https://stripe.com/resources/more/ai-companies-and-usage-based-billing)
+* [OpenTelemetry: GenAI observability](https://opentelemetry.io/blog/2026/genai-observability/)
 
 ## License
 
-MIT. Bundled: [Pico CSS](https://picocss.com) (MIT) and [htmx](https://htmx.org) (0BSD), licenses in `app/static/vendor/`.
+MIT. Bundled: [Pico CSS](https://picocss.com) (MIT) and [htmx](https://htmx.org) (0BSD), licenses in `app/static/vendor/`, and EFRAG's VS Digital Template 2.0.1 (MIT, © EFRAG), license in `app/data/efrag/`.

@@ -66,7 +66,8 @@ BASIC_MODULE: tuple[Disclosure, ...] = (
     )),
     Disclosure("B6", "Water", "Water withdrawal, and consumption for water-intensive processes.", (
         Field("water_withdrawal_m3", "Total water withdrawal", unit="m3"),
-        Field("water_withdrawal_stress_m3", "of which at sites with high water stress", unit="m3", required=False),
+        Field("water_consumption_stress_m3", "Water consumed at sites in areas with water stress", unit="m3", required=False,
+              help="The delegated act asks for consumption here; the 2025 recommendation asked for withdrawal."),
         Field("water_consumption_m3", "Water consumption", unit="m3", required=False, help="Only with significant water-consuming processes."),
     )),
     Disclosure("B7", "Resource use, circular economy and waste", "Circular practices and waste by type.", (

@@ -152,8 +152,8 @@ def build_plan(report_values: dict[str, str], company_name: str, year: int) -> P
     plan.put("TotalAmountOfWaterWithdrawnFromAllSites", withdrawal, "B6", "Total water withdrawal (m3)")
     if withdrawal is not None and consumption is not None and 0 <= consumption <= withdrawal:
         plan.put("WaterDischargeFromUndertakingProductionProcesses", withdrawal - consumption, "B6", "Water discharge (withdrawal minus consumption, m3)")
-    if num("B6.water_withdrawal_stress_m3") is not None:
-        plan.to_complete.append("B6 water stress: the template asks for water consumed at sites in water-stress areas")
+    plan.put("AmountOfWaterConsumedAtSitesLocatedInAreasWithWaterStress", num("B6.water_consumption_stress_m3"), "B6",
+             "Water consumed at sites in water-stress areas (m3)")
 
     if any(num(k) is not None for k in ("B7.waste_hazardous_t", "B7.waste_non_hazardous_t", "B7.waste_recycled_t")):
         plan.to_complete.append("B7 waste: enter waste by type (EU waste list codes) in the template's waste table")

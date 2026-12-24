@@ -23,7 +23,7 @@ VALUES = {
     "B1.country": "Netherlands",
     "B3.electricity_mwh": "420.5", "B3.electricity_renewable_mwh": "120", "B3.fuels_mwh": "310",
     "B3.scope1_tco2e": "58.2", "B3.scope2_location_tco2e": "130",
-    "B6.water_withdrawal_m3": "1500", "B6.water_consumption_m3": "300",
+    "B6.water_withdrawal_m3": "1500", "B6.water_consumption_m3": "300", "B6.water_consumption_stress_m3": "40",
     "B8.employees_permanent": "35", "B8.employees_female": "18", "B8.employees_male": "24", "B8.employees_other": "0",
     "B9.recordable_accidents": "1", "B9.fatalities": "0", "B10.minimum_wage_met": "yes",
     "B11.convictions": "0", "B11.fines_eur": "0",
@@ -54,6 +54,7 @@ def test_plan_maps_basic_module_to_template_elements():
     assert cells["EnergyConsumptionFromElectricity_NonRenewableEnergyMember"] == pytest.approx(300.5)
     assert cells["TotalEnergyConsumption"] == pytest.approx(730.5)
     assert cells["WaterDischargeFromUndertakingProductionProcesses"] == 1200  # 1500 withdrawn - 300 consumed
+    assert cells["AmountOfWaterConsumedAtSitesLocatedInAreasWithWaterStress"] == 40
     assert cells["EmployeesReceivePayEqualOrAboveMinimumWageDeterminedByNationalLawOrCollectiveAgreement"] == "YES"
     assert cells["General Information!D6"] == 2025 and cells["General Information!D12"] == 31
     # Things the copilot cannot fill honestly are listed, not guessed.
