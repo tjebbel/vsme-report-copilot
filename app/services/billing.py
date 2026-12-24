@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..models import Company, UsageEvent, User
+from ..telemetry import cost_eur
 
 
 @dataclass(frozen=True)
@@ -35,7 +36,7 @@ def plan_of(user: User) -> Plan:
 
 
 def month_start(now: datetime | None = None) -> datetime:
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
 
 
@@ -61,11 +62,27 @@ def check_quota(session: Session, user: User, kind: str) -> None:
         )
 
 
-def record(session: Session, user: User, kind: str, tokens: int = 0) -> UsageEvent:
-    event = UsageEvent(user_id=user.id, kind=kind, tokens=tokens)
+def record(session: Session, user: User, kind: str, input_tokens: int = 0, output_tokens: int = 0) -> UsageEvent:
+    event = UsageEvent(user_id=user.id, kind=kind)
+    set_usage(event, input_tokens, output_tokens)
     session.add(event)
     session.commit()
     return event
+
+
+def set_usage(event: UsageEvent, input_tokens: int, output_tokens: int) -> None:
+    event.input_tokens, event.output_tokens = input_tokens, output_tokens
+    event.tokens = input_tokens + output_tokens
+    event.cost_eur = cost_eur(input_tokens, output_tokens)
+
+
+def spend_this_month(session: Session, user: User) -> tuple[int, float]:
+    tokens, cost = session.execute(
+        select(func.coalesce(func.sum(UsageEvent.tokens), 0), func.coalesce(func.sum(UsageEvent.cost_eur), 0.0)).where(
+            UsageEvent.user_id == user.id, UsageEvent.created_at >= month_start()
+        )
+    ).one()
+    return int(tokens), round(float(cost), 4)
 
 
 def can_add_company(session: Session, user: User) -> bool:
@@ -83,6 +100,8 @@ def usage_summary(session: Session, user: User) -> dict:
         "reviews_used": usage_this_month(session, user, "review"),
         "reviews_limit": plan.reviews_per_month,
         "companies_limit": plan.companies,
+        "tokens_this_month": spend_this_month(session, user)[0],
+        "ai_cost_eur_this_month": spend_this_month(session, user)[1],
     }
 
 

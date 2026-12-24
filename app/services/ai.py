@@ -10,13 +10,16 @@ from dataclasses import dataclass, field
 from .. import vsme
 from ..llm import LLM, Message, Tool
 from ..numbers import unverified_numbers
+from ..telemetry import Recorder, TracedLLM
+
+LANGUAGES = {"en": "English", "nl": "Dutch (Nederlands)"}
 
 DRAFT_SYSTEM = """You write one section of a company's sustainability report under the Basic Module of the EU Voluntary Standard for sustainability reporting (VSME).
 
 Rules:
 - Use only the data given. Never invent numbers, targets, policies, certifications or events.
 - Mention each value with its unit, as given. Do no arithmetic: derived values are already calculated.
-- Write plain, factual business English in one to three short paragraphs, without headings or marketing language.
+- Write plain, factual business prose in one to three short paragraphs, without headings or marketing language, in the language the request asks for.
 - If required data is missing, write what you can and end with one line: "Missing: <items>"."""
 
 REVIEW_SYSTEM = """You review a company's sustainability data for the Basic Module of the EU Voluntary Standard (VSME, disclosures B1 to B11) before its report is written.
@@ -34,6 +37,7 @@ class DraftRequest:
     lines: list[str]
     derived: list[str]
     missing: list[str]
+    language: str = "en"
 
     def prompt(self) -> str:
         disclosure = vsme.get(self.code)
@@ -47,6 +51,8 @@ class DraftRequest:
             parts += ["Derived values:", *(f"- {line}" for line in self.derived)]
         if self.missing:
             parts.append(f"Required but missing: {', '.join(self.missing)}")
+        parts.append(f"Write the section in {LANGUAGES.get(self.language, 'English')}." + (
+            ' Keep numbers exactly as given and use "Ontbreekt:" for the missing line.' if self.language == "nl" else ""))
         return "\n".join(parts)
 
     def evidence(self) -> list[str]:
@@ -64,7 +70,12 @@ class ReviewIssue:
 class ReviewResult:
     issues: list[ReviewIssue] = field(default_factory=list)
     summary: str = ""
-    tokens: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+    @property
+    def tokens(self) -> int:
+        return self.input_tokens + self.output_tokens
 
 
 REVIEW_TOOLS = [
@@ -99,14 +110,15 @@ def calculate(expression: str) -> float:
 
 
 class AIService:
-    def __init__(self, llm_factory: Callable[[], LLM]):
+    def __init__(self, llm_factory: Callable[[], LLM], recorder: Recorder | None = None):
         self._factory = llm_factory
         self._llm: LLM | None = None
+        self.recorder = recorder or Recorder()
 
     @property
     def llm(self) -> LLM:
         if self._llm is None:
-            self._llm = self._factory()
+            self._llm = TracedLLM(self._factory(), self.recorder)
         return self._llm
 
     @property
@@ -125,7 +137,8 @@ class AIService:
         messages = [Message("user", "Review the data of all disclosures B1 to B11.")]
         for _ in range(max_steps):
             response = self.llm.chat(REVIEW_SYSTEM, messages, REVIEW_TOOLS, max_tokens=1500)
-            result.tokens += response.input_tokens + response.output_tokens
+            result.input_tokens += response.input_tokens
+            result.output_tokens += response.output_tokens
             if not response.tool_calls:
                 result.summary = response.text.strip()
                 return result

@@ -9,7 +9,7 @@ import threading
 import time
 import uuid
 from collections.abc import Iterator
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import jwt
 from argon2 import PasswordHasher
@@ -41,7 +41,7 @@ def verify_password(password: str, hashed: str) -> bool:
 
 
 def create_token(user_id: int) -> str:
-    expires = datetime.now(timezone.utc) + timedelta(hours=settings.session_hours)
+    expires = datetime.now(UTC) + timedelta(hours=settings.session_hours)
     return jwt.encode({"sub": str(user_id), "exp": expires}, settings.secret_key, algorithm="HS256")
 
 

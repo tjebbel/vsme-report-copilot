@@ -10,7 +10,7 @@ from ..config import settings
 from ..gateway import COOKIE, create_token, get_db, limit_api, optional_user, web_user
 from ..llm import LLMConfigError
 from ..models import Report, User
-from ..services import billing, reports
+from ..services import billing, efrag_template, payments, reports
 from .api import CompanyIn, authenticate, create_company, create_report, owned_company, owned_report, register_user, run_review
 
 router = APIRouter(dependencies=[Depends(limit_api)])
@@ -146,7 +146,18 @@ def report_page(report_id: int, request: Request, user: User = Depends(web_user)
         overall=reports.overall_completeness(report),
         checks=reports.rule_checks(report),
         usage=billing.usage_summary(db, user),
+        efrag=efrag_template.build_plan(reports.values(report), report.company.name, report.year),
+        efrag_version=efrag_template.TEMPLATE_VERSION,
     )
+
+
+@router.post("/reports/{report_id}/language")
+def report_language(report_id: int, language: str = Form(...), user: User = Depends(web_user), db: Session = Depends(get_db)):
+    report = owned_report(db, user, report_id)
+    if language in ("en", "nl"):
+        report.language = language
+        db.commit()
+    return RedirectResponse(f"/reports/{report_id}", status_code=303)
 
 
 @router.post("/reports/{report_id}/disclosures/{code}", response_class=HTMLResponse)
@@ -186,18 +197,52 @@ def export_page(report_id: int, user: User = Depends(web_user)):
     return RedirectResponse(f"/api/reports/{report_id}/export.md", status_code=307)
 
 
+@router.get("/reports/{report_id}/export.xlsx")
+def export_efrag_page(report_id: int, user: User = Depends(web_user)):
+    return RedirectResponse(f"/api/reports/{report_id}/export.xlsx", status_code=307)
+
+
 # ----------------------------------------------------------------------------- billing
 
 
 @router.get("/billing", response_class=HTMLResponse)
-def billing_page(request: Request, user: User = Depends(web_user), db: Session = Depends(get_db)):
-    return render(request, "billing.html", user, plans=billing.PLANS.values(), usage=billing.usage_summary(db, user))
+def billing_page(request: Request, checkout: str = "", user: User = Depends(web_user), db: Session = Depends(get_db)):
+    return render(
+        request,
+        "billing.html",
+        user,
+        plans=billing.PLANS.values(),
+        usage=billing.usage_summary(db, user),
+        stripe=payments.StripeConfig.from_env() is not None,
+        checkout=checkout,
+    )
 
 
 @router.post("/billing/plan")
 def billing_change(plan: str = Form(...), user: User = Depends(web_user), db: Session = Depends(get_db)):
-    try:
-        billing.change_plan(db, user, plan)
-    except ValueError:
-        pass
+    if payments.StripeConfig.from_env() is None:  # demo mode only
+        try:
+            billing.change_plan(db, user, plan)
+        except ValueError:
+            pass
     return RedirectResponse("/billing", status_code=303)
+
+
+@router.post("/billing/checkout")
+def billing_checkout(user: User = Depends(web_user)):
+    config = payments.StripeConfig.from_env()
+    if config is None:
+        return RedirectResponse("/billing", status_code=303)
+    try:
+        return RedirectResponse(payments.checkout_url(config, user), status_code=303)
+    except payments.PaymentsError:
+        return RedirectResponse("/billing?checkout=error", status_code=303)
+
+
+@router.post("/billing/portal")
+def billing_portal(user: User = Depends(web_user)):
+    config = payments.StripeConfig.from_env()
+    try:
+        return RedirectResponse(payments.portal_url(config, user), status_code=303) if config else RedirectResponse("/billing", status_code=303)
+    except payments.PaymentsError:
+        return RedirectResponse("/billing?checkout=error", status_code=303)

@@ -39,9 +39,10 @@ def create_app(database_url: str | None = None, llm_factory: Callable[[], LLM] |
     app.add_middleware(RequestContext)
     app.mount("/static", StaticFiles(directory=str(HERE / "static")), name="static")
 
-    from .routers import api, web
+    from .routers import api, web, webhooks
 
     app.include_router(api.router)
+    app.include_router(webhooks.router)
     app.include_router(web.router)
 
     @app.exception_handler(NotAuthenticated)

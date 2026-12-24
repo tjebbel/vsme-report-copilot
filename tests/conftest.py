@@ -22,10 +22,27 @@ def llm() -> ScriptedLLM:
 
 
 @pytest.fixture()
-def client(tmp_path, llm) -> TestClient:
-    app = create_app(database_url=f"sqlite:///{tmp_path / 'test.db'}", llm_factory=lambda: llm)
+def database_url(tmp_path) -> str:
+    """SQLite per test by default; TEST_DATABASE_URL runs the suite against PostgreSQL (see CI)."""
+    url = os.environ.get("TEST_DATABASE_URL")
+    if not url:
+        return f"sqlite:///{tmp_path / 'test.db'}"
+    from sqlalchemy import create_engine
+
+    from app.db import Base
+
+    engine = create_engine(url)
+    Base.metadata.drop_all(engine)  # every test starts from empty tables
+    engine.dispose()
+    return url
+
+
+@pytest.fixture()
+def client(database_url, llm) -> TestClient:
+    app = create_app(database_url=database_url, llm_factory=lambda: llm)
     with TestClient(app) as c:
         yield c
+    app.state.db.engine.dispose()
 
 
 def signup(client: TestClient, email: str = "owner@bakery.nl") -> dict:

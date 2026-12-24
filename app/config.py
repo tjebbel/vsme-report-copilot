@@ -14,7 +14,7 @@ load_dotenv()
 def _secret_key() -> str:
     key = os.environ.get("SECRET_KEY")
     if not key:
-        warnings.warn("SECRET_KEY is not set: using a random key, so everyone is logged out when the app restarts.")
+        warnings.warn("SECRET_KEY is not set: using a random key, so everyone is logged out when the app restarts.", stacklevel=2)
         key = secrets.token_urlsafe(32)
     return key
 

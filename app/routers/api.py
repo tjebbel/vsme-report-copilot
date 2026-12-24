@@ -6,7 +6,7 @@ import re
 from collections.abc import Iterator
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import PlainTextResponse, StreamingResponse
+from fastapi.responses import PlainTextResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -16,7 +16,7 @@ from .. import vsme
 from ..gateway import api_user, create_token, get_db, hash_password, limit_ai, limit_api, verify_password
 from ..llm import LLMConfigError
 from ..models import Company, Draft, Report, UsageEvent, User
-from ..services import billing, reports
+from ..services import billing, efrag_template, payments, reports
 from ..services.ai import AIService, DraftRequest, describe_for_review
 
 router = APIRouter(prefix="/api", dependencies=[Depends(limit_api)])
@@ -170,6 +170,19 @@ def get_report(report_id: int, user: User = Depends(api_user), db: Session = Dep
     return report_view(db, owned_report(db, user, report_id))
 
 
+class ReportPatch(BaseModel):
+    language: str = Field(pattern="^(en|nl)$")
+
+
+@router.patch("/reports/{report_id}")
+def patch_report(report_id: int, body: ReportPatch, user: User = Depends(api_user), db: Session = Depends(get_db)):
+    """Set the language of the AI drafts (en or nl)."""
+    report = owned_report(db, user, report_id)
+    report.language = body.language
+    db.commit()
+    return {"id": report.id, "language": report.language}
+
+
 @router.put("/reports/{report_id}/disclosures/{code}")
 def put_disclosure(report_id: int, code: str, body: DisclosureIn, user: User = Depends(api_user), db: Session = Depends(get_db)):
     report = owned_report(db, user, report_id)
@@ -192,6 +205,32 @@ def export(report_id: int, user: User = Depends(api_user), db: Session = Depends
     )
 
 
+@router.get("/reports/{report_id}/export/efrag")
+def efrag_summary(report_id: int, user: User = Depends(api_user), db: Session = Depends(get_db)):
+    """What the EFRAG Digital Template export fills in, and what is left to enter in the template."""
+    report = owned_report(db, user, report_id)
+    plan = efrag_template.build_plan(reports.values(report), report.company.name, report.year)
+    return {
+        "template_version": efrag_template.TEMPLATE_VERSION,
+        "filled": [{"disclosure": d, "datapoint": label, "value": value} for d, label, value in plan.filled],
+        "to_complete": plan.to_complete,
+    }
+
+
+@router.get("/reports/{report_id}/export.xlsx")
+def export_efrag(report_id: int, user: User = Depends(api_user), db: Session = Depends(get_db)):
+    """The report written into EFRAG's official VS Digital Template, ready for EFRAG's XBRL converter."""
+    report = owned_report(db, user, report_id)
+    content, _ = efrag_template.export(report)
+    slug = re.sub(r"[^a-z0-9]+", "-", report.company.name.lower()).strip("-") or "company"
+    filename = f"vs-digital-template-{slug}-{report.year}.xlsx"
+    return Response(
+        content,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
 # ----------------------------------------------------------------------------- AI
 
 
@@ -210,7 +249,9 @@ def stream_draft(report_id: int, code: str, request: Request, user: User = Depen
         raise HTTPException(503, str(exc)) from None
 
     lines, derived, gaps = reports.disclosure_inputs(report, disclosure.code)
-    draft_request = DraftRequest(report.company.name, report.company.sector, report.company.country, report.year, disclosure.code, lines, derived, gaps)
+    draft_request = DraftRequest(
+        report.company.name, report.company.sector, report.company.country, report.year, disclosure.code, lines, derived, gaps, report.language
+    )
     digest = reports.input_hash(report, disclosure.code, model)
     headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
 
@@ -259,7 +300,7 @@ def stream_draft(report_id: int, code: str, request: Request, user: User = Depen
             session.add(draft)
             event = session.get(UsageEvent, usage_id)
             if event:
-                event.tokens = draft.input_tokens + draft.output_tokens
+                billing.set_usage(event, draft.input_tokens, draft.output_tokens)
             session.commit()
             draft_id = draft.id
         yield sse({"type": "done", "draft_id": draft_id, "cached": False, "unverified": unverified})
@@ -276,7 +317,7 @@ def run_review(db: Session, request: Request, user: User, report: Report) -> dic
         return describe_for_review(code, lines, derived, gaps)
 
     result = ai.review(read)
-    billing.record(db, user, "review", tokens=result.tokens)
+    billing.record(db, user, "review", result.input_tokens, result.output_tokens)
     return {
         "summary": result.summary,
         "issues": [{"disclosure": i.disclosure, "severity": i.severity, "message": i.message} for i in result.issues],
@@ -301,9 +342,23 @@ def usage(user: User = Depends(api_user), db: Session = Depends(get_db)):
     return billing.usage_summary(db, user)
 
 
+@router.post("/billing/checkout")
+def checkout(user: User = Depends(api_user)):
+    """Start Stripe Checkout for Pro. The plan changes when the signed webhook arrives."""
+    config = payments.StripeConfig.from_env()
+    if config is None:
+        raise HTTPException(409, "Stripe is not configured: billing runs in demo mode (POST /api/billing/plan).")
+    try:
+        return {"url": payments.checkout_url(config, user)}
+    except payments.PaymentsError as exc:
+        raise HTTPException(502, str(exc)) from None
+
+
 @router.post("/billing/plan")
 def set_plan(body: PlanIn, user: User = Depends(api_user), db: Session = Depends(get_db)):
-    """Demo billing: switches plan without payment."""
+    """Demo billing: switches plan without payment. Disabled once Stripe is configured."""
+    if payments.StripeConfig.from_env() is not None:
+        raise HTTPException(409, "Stripe is configured: upgrade with POST /api/billing/checkout.")
     try:
         billing.change_plan(db, user, body.plan)
     except ValueError as exc:

@@ -70,11 +70,11 @@ def test_failed_ai_call_is_not_charged(client, auth, report_id, llm):
 
 
 def test_missing_api_key_gives_503(tmp_path):
+    from conftest import signup
     from fastapi.testclient import TestClient
 
     from app.llm import LLMConfigError
     from app.main import create_app
-    from conftest import signup
 
     def no_key():
         raise LLMConfigError("Set ANTHROPIC_API_KEY in .env (or choose another LLM_PROVIDER).")

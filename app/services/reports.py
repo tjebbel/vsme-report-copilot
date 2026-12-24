@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from .. import vsme
 from ..models import Datapoint, Draft, Report
 
-PROMPT_VERSION = "draft-v1"
+PROMPT_VERSION = "draft-v2"
 
 
 @dataclass
@@ -222,7 +222,7 @@ def disclosure_inputs(report: Report, code: str) -> tuple[list[str], list[str], 
 
 def input_hash(report: Report, code: str, model: str) -> str:
     lines, derived, gaps = disclosure_inputs(report, code)
-    payload = json.dumps([PROMPT_VERSION, model, report.company.name, report.year, code, lines, derived, gaps])
+    payload = json.dumps([PROMPT_VERSION, model, report.company.name, report.year, report.language, code, lines, derived, gaps])
     return hashlib.sha256(payload.encode()).hexdigest()
 
 

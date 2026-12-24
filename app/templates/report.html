@@ -8,12 +8,26 @@
 
 <div class="toolbar">
   <a href="/reports/{{ report.id }}/export.md" role="button" class="secondary outline compact">Export Markdown</a>
+  <a href="/reports/{{ report.id }}/export.xlsx" role="button" class="secondary outline compact">EFRAG template (.xlsx)</a>
   <button class="secondary compact" hx-post="/reports/{{ report.id }}/review" hx-target="#review" hx-indicator="#review-spinner">Check my data with AI</button>
+  <form method="post" action="/reports/{{ report.id }}/language" class="inline">
+    <select name="language" aria-label="Language of the AI drafts" onchange="this.form.submit()">
+      <option value="en" {{ 'selected' if report.language == 'en' }}>Drafts in English</option>
+      <option value="nl" {{ 'selected' if report.language == 'nl' }}>Concepten in het Nederlands</option>
+    </select>
+  </form>
   <small>{{ usage.drafts_used }}/{{ usage.drafts_limit }} drafts and {{ usage.reviews_used }}/{{ usage.reviews_limit }} reviews used this month</small>
   <span id="review-spinner" class="htmx-indicator" aria-busy="true">Reviewing...</span>
 </div>
 
 {% include "_checks.html" %}
+<details class="efrag">
+  <summary>EFRAG Digital Template export: {{ efrag.filled|length }} datapoints filled, {{ efrag.to_complete|length }} to finish in Excel</summary>
+  <p><small>The .xlsx is EFRAG's official VS Digital Template {{ efrag_version }} (MIT licence) with your Basic Module data in its input cells.
+  Open it in Excel, finish the items below, check the <em>Table of Contents &amp; Validation</em> sheet, save, and convert it to Inline XBRL with
+  <a href="https://xbrl.efrag.org/convert/" target="_blank" rel="noopener">EFRAG's free converter</a>.</small></p>
+  {% if efrag.to_complete %}<ul>{% for item in efrag.to_complete %}<li>{{ item }}</li>{% endfor %}</ul>{% endif %}
+</details>
 <div id="review"></div>
 
 {% for c in cards %}

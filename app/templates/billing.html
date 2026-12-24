@@ -3,7 +3,10 @@
 {% block content %}
 <h2>Your plan</h2>
 <p>You are on the <strong>{{ usage.plan_name }}</strong> plan: {{ usage.drafts_used }} of {{ usage.drafts_limit }} AI drafts and {{ usage.reviews_used }} of {{ usage.reviews_limit }} AI reviews used this month. Drafts replayed from the cache are free.</p>
-<p class="notice">Demo billing: switching plans here takes no payment.</p>
+<p><small>AI usage this month: {{ "{:,}".format(usage.tokens_this_month) }} tokens{% if usage.ai_cost_eur_this_month %}, about €{{ "%.2f"|format(usage.ai_cost_eur_this_month) }} at the configured model prices{% endif %}.</small></p>
+{% if checkout == "success" %}<p class="notice">Thanks! Your plan switches to Pro as soon as Stripe confirms the payment.</p>{% endif %}
+{% if checkout == "error" %}<p class="notice">Stripe could not be reached. Please try again in a moment.</p>{% endif %}
+{% if not stripe %}<p class="notice">Demo billing: Stripe is not configured, so switching plans here takes no payment.</p>{% endif %}
 <div class="grid">
   {% for plan in plans %}
   <article>
@@ -15,6 +18,15 @@
     </ul>
     {% if plan.key == usage.plan %}
       <button disabled>Current plan</button>
+      {% if stripe and plan.key == "pro" %}
+        <form method="post" action="/billing/portal"><button type="submit" class="secondary">Manage subscription</button></form>
+      {% endif %}
+    {% elif stripe %}
+      {% if plan.key == "pro" %}
+        <form method="post" action="/billing/checkout"><button type="submit">Upgrade with Stripe</button></form>
+      {% else %}
+        <form method="post" action="/billing/portal"><button type="submit" class="secondary">Cancel in the Stripe portal</button></form>
+      {% endif %}
     {% else %}
       <form method="post" action="/billing/plan"><input type="hidden" name="plan" value="{{ plan.key }}"><button type="submit">Switch to {{ plan.name }}</button></form>
     {% endif %}

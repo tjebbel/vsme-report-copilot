@@ -46,3 +46,6 @@
 .review { border-left: 4px solid var(--accent); }
 
 @keyframes blink { 50% { opacity: 0; } }
+.toolbar select { width: auto; margin: 0; padding: 0.3rem 2.2rem 0.3rem 0.6rem; height: auto; font-size: 0.875rem; }
+details.efrag { margin: 1rem 0; }
+details.efrag ul { margin-bottom: 0; }
