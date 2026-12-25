@@ -129,6 +129,14 @@ ruff check .
 
 32 tests, without an API key: a scripted stand-in for the LLM drives streaming, the cache, the number check, quotas, rate limits, refunds on failure, the review agent's tool loop, Dutch drafts and the HTMX pages. Stripe webhooks are tested with signed, tampered, replayed and duplicate events. The EFRAG export is checked for structure (formulas, dropdowns and named ranges untouched) and, where LibreOffice is installed, for the template's own calculations. CI runs the suite on Python 3.12 and 3.13, against PostgreSQL 16, and the LibreOffice check.
 
+## Trade-offs and what I would change
+
+* **Server-rendered pages with HTMX, no JavaScript framework.** One codebase, fast to build and easy to test end to end. A richer editor, with comments or live collaboration, would outgrow it.
+* **Writing into EFRAG's workbook at the XML level.** openpyxl drops the template's data-validation extensions, so I edit the cell XML directly and let a LibreOffice recalculation in CI prove the formulas still work. It is more code, and it has to be re-checked with every new template version.
+* **Credits reserved before each model call.** A failed call is refunded and a user can never overspend the plan, at the price of one more database write per request.
+* **Plain HTTPS calls to Stripe instead of the SDK.** Fewer dependencies and a webhook handler I fully understand; I give up the SDK's typed objects and automatic API versioning.
+* **What I would change first:** run EFRAG's converter inside the app, so the user downloads the Inline XBRL file and not only the filled template.
+
 ## Limits
 
 * Stripe runs in test mode; live payments also need VAT handling, invoices and terms of service.
