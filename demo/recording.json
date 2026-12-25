@@ -1,0 +1,312 @@
+{
+  "recorded_on": "2026-12-25",
+  "model": "claude-sonnet-5-5",
+  "company": {
+    "name": "Bakkerij De Korenschoof (fictional)",
+    "sector": "Bakery",
+    "country": "Netherlands"
+  },
+  "year": 2026,
+  "inputs": {
+    "B1": {
+      "reporting_option": "A: Basic Module",
+      "basis": "Individual",
+      "legal_form": "BV",
+      "nace_code": "C10.71",
+      "balance_sheet_total_eur": "850000",
+      "turnover_eur": "2400000",
+      "employees": "24",
+      "country": "Netherlands",
+      "sites": "Utrecht (bakery and shop), Zeist (shop)"
+    },
+    "B2": {
+      "has_measures": "true",
+      "measures": "Energy: LED lighting and heat recovery on the ovens since 2025. Waste: unsold bread goes to a food bank and to animal feed.",
+      "policies_public": "false",
+      "targets": "20% less gas per kilogram of bread by 2028 compared with 2024."
+    },
+    "B3": {
+      "electricity_mwh": "180",
+      "electricity_renewable_mwh": "60",
+      "fuels_mwh": "420.5",
+      "scope1_tco2e": "76",
+      "scope2_location_tco2e": "54"
+    },
+    "B4": {
+      "pollution_reporting_required": "false"
+    },
+    "B5": {
+      "sensitive_sites": "0"
+    },
+    "B6": {
+      "water_withdrawal_m3": "1350"
+    },
+    "B7": {
+      "circular_practices": "Unsold bread is donated or sold as animal feed; flour sacks are returned to the mill.",
+      "waste_hazardous_t": "0.2",
+      "waste_non_hazardous_t": "31",
+      "waste_recycled_t": "22"
+    },
+    "B8": {
+      "employees_permanent": "20",
+      "employees_temporary": "3",
+      "employees_female": "11",
+      "employees_male": "13",
+      "turnover_rate_pct": "12.5"
+    },
+    "B9": {
+      "recordable_accidents": "1",
+      "fatalities": "0"
+    },
+    "B10": {
+      "minimum_wage_met": "true",
+      "gender_pay_gap_pct": "4",
+      "collective_bargaining_pct": "100",
+      "training_hours_female": "14",
+      "training_hours_male": "12"
+    },
+    "B11": {
+      "convictions": "0",
+      "fines_eur": "0"
+    }
+  },
+  "report": {
+    "id": 1,
+    "company": "Bakkerij De Korenschoof (fictional)",
+    "year": 2026,
+    "completeness_pct": 100,
+    "completeness": {
+      "B1": {
+        "filled": 8,
+        "required": 8
+      },
+      "B2": {
+        "filled": 1,
+        "required": 1
+      },
+      "B3": {
+        "filled": 4,
+        "required": 4
+      },
+      "B4": {
+        "filled": 1,
+        "required": 1
+      },
+      "B5": {
+        "filled": 1,
+        "required": 1
+      },
+      "B6": {
+        "filled": 1,
+        "required": 1
+      },
+      "B7": {
+        "filled": 2,
+        "required": 2
+      },
+      "B8": {
+        "filled": 4,
+        "required": 4
+      },
+      "B9": {
+        "filled": 2,
+        "required": 2
+      },
+      "B10": {
+        "filled": 4,
+        "required": 4
+      },
+      "B11": {
+        "filled": 2,
+        "required": 2
+      }
+    },
+    "datapoints": {
+      "B1.reporting_option": "A: Basic Module",
+      "B1.basis": "Individual",
+      "B1.legal_form": "BV",
+      "B1.nace_code": "C10.71",
+      "B1.balance_sheet_total_eur": "850000",
+      "B1.turnover_eur": "2400000",
+      "B1.employees": "24",
+      "B1.country": "Netherlands",
+      "B1.sites": "Utrecht (bakery and shop), Zeist (shop)",
+      "B2.has_measures": "yes",
+      "B2.measures": "Energy: LED lighting and heat recovery on the ovens since 2025. Waste: unsold bread goes to a food bank and to animal feed.",
+      "B2.policies_public": "no",
+      "B2.targets": "20% less gas per kilogram of bread by 2028 compared with 2024.",
+      "B3.electricity_mwh": "180",
+      "B3.electricity_renewable_mwh": "60",
+      "B3.fuels_mwh": "420.5",
+      "B3.scope1_tco2e": "76",
+      "B3.scope2_location_tco2e": "54",
+      "B4.pollution_reporting_required": "no",
+      "B5.sensitive_sites": "0",
+      "B6.water_withdrawal_m3": "1350",
+      "B7.circular_practices": "Unsold bread is donated or sold as animal feed; flour sacks are returned to the mill.",
+      "B7.waste_hazardous_t": "0.2",
+      "B7.waste_non_hazardous_t": "31",
+      "B7.waste_recycled_t": "22",
+      "B8.employees_permanent": "20",
+      "B8.employees_temporary": "3",
+      "B8.employees_female": "11",
+      "B8.employees_male": "13",
+      "B8.turnover_rate_pct": "12.5",
+      "B9.recordable_accidents": "1",
+      "B9.fatalities": "0",
+      "B10.minimum_wage_met": "yes",
+      "B10.gender_pay_gap_pct": "4",
+      "B10.collective_bargaining_pct": "100",
+      "B10.training_hours_female": "14",
+      "B10.training_hours_male": "12",
+      "B11.convictions": "0",
+      "B11.fines_eur": "0"
+    },
+    "derived": {
+      "energy_total": {
+        "label": "Total energy consumption",
+        "value": 600.5,
+        "unit": "MWh"
+      },
+      "energy_renewable": {
+        "label": "Renewable energy",
+        "value": 60.0,
+        "unit": "MWh"
+      },
+      "renewable_share": {
+        "label": "Renewable share of energy",
+        "value": 10.0,
+        "unit": "%"
+      },
+      "ghg_total": {
+        "label": "Gross Scope 1 and 2 emissions",
+        "value": 130.0,
+        "unit": "tCO2e"
+      },
+      "ghg_intensity": {
+        "label": "GHG intensity",
+        "value": 54.17,
+        "unit": "tCO2e per million EUR turnover"
+      },
+      "workforce_total": {
+        "label": "Employees counted in B8",
+        "value": 24.0,
+        "unit": "headcount"
+      },
+      "female_share": {
+        "label": "Share of women in the workforce",
+        "value": 45.8,
+        "unit": "%"
+      }
+    },
+    "checks": [
+      "B8: permanent plus temporary employees (23) differs from the headcount in B1 (24)."
+    ],
+    "drafts": {
+      "B1": {
+        "id": 1,
+        "text": "Bakkerij De Korenschoof has prepared this sustainability report for the reporting year 2026 using option A: Basic Module of the VSME standard. The report is prepared on an individual basis.\n\nThe company is a BV (private limited company) and operates in the bakery sector, classified under NACE code C10.71. Its main operations are in the Netherlands. For the reporting year, turnover was 2,400,000 EUR and the balance sheet total was 850,000 EUR. The company has 24 employees, expressed as headcount.\n\nThe company operates two sites: a bakery and shop in Utrecht, and a shop in Zeist.\n\nMissing: sustainability-related certifications or labels (if applicable); full addresses or geolocation of the sites",
+        "unverified_numbers": []
+      },
+      "B2": {
+        "id": 2,
+        "text": "Bakkerij De Korenschoof has practices, policies and future initiatives to support the transition to a more sustainable economy. In 2026 they cover two topics, energy and waste.\n\nOn energy, the company has used LED lighting and heat recovery on its ovens since 2025. On waste, unsold bread is passed on to a food bank and to animal feed.\n\nTo monitor progress, the company has set a target of 20% less gas per kilogram of bread by 2028, compared with 2024. The policies are not publicly available.\n\nMissing: the senior management level responsible for these practices and policies",
+        "unverified_numbers": []
+      },
+      "B3": {
+        "id": 3,
+        "text": "**B3 Energy and greenhouse gas emissions**\n\nIn 2026, Bakkerij De Korenschoof consumed a total of 600.5 MWh of energy. Electricity consumption was 180 MWh, of which 60 MWh was renewable. Fuel consumption was 420.5 MWh. Renewable energy therefore amounted to 60 MWh, which is 10% of total energy consumption.\n\nScope 1 greenhouse gas emissions were 76 tCO2e. Scope 2 emissions, calculated with the location-based method, were 54 tCO2e. Gross Scope 1 and 2 emissions together were 130 tCO2e.\n\nBased on turnover of 2,400,000 EUR (reported under B1), the GHG intensity was 54.17 tCO2e per million EUR turnover.",
+        "unverified_numbers": []
+      },
+      "B6": {
+        "id": 4,
+        "text": "In the 2026 reporting year, Bakkerij De Korenschoof withdrew a total of 1,350 m3 of water for its bakery operations in the Netherlands.\n\nNo figure for water consumption in water-intensive processes is included in this report.\n\nMissing: water consumption for water-intensive processes (m3); information on whether any sites are located in areas of high water stress.",
+        "unverified_numbers": []
+      },
+      "B7": {
+        "id": 5,
+        "text": "In 2026, Bakkerij De Korenschoof applied circular economy principles in two ways. Unsold bread is donated or sold as animal feed, and flour sacks are returned to the mill.\n\nThe bakery generated 0.2 tonnes of hazardous waste and 31 tonnes of non-hazardous waste. Of its waste, 22 tonnes were sent to recycling or reuse.\n\nMissing: total waste generated; annual mass-flow of relevant materials",
+        "unverified_numbers": []
+      },
+      "B8": {
+        "id": 6,
+        "text": "In the 2026 reporting year, Bakkerij De Korenschoof had 24 employees (headcount), the same figure reported under B1. All 24 are counted in this B8 disclosure. By gender, the company employed 11 female and 13 male employees (headcount), so women made up 45.8% of the workforce.\n\nBy contract type, 20 employees (headcount) were on permanent contracts and 3 employees (headcount) were on temporary contracts. These two figures do not add up to the total of 24 employees, so the contract breakdown is incomplete and needs to be reconciled before publication.\n\nThe employee turnover rate was 12.5%. Reporting this rate is only required for companies with 50 or more employees, so it is disclosed here voluntarily.\n\nMissing: contract type of the remaining employee(s) needed to reconcile the permanent and temporary figures with the total of 24 headcount",
+        "unverified_numbers": []
+      },
+      "B9": {
+        "id": 7,
+        "text": "**B9 Workforce: health and safety**\n\nIn the 2026 reporting year, Bakkerij De Korenschoof recorded 1 recordable work-related accident. The number of fatalities from work-related injuries and ill health was 0 people.\n\nThese figures relate to the company's workforce of 24 headcount employees, as reported under B1.\n\nMissing: rate of recordable work-related accidents (total hours worked not provided)",
+        "unverified_numbers": []
+      },
+      "B10": {
+        "id": 8,
+        "text": "In 2026, Bakkerij De Korenschoof employed 24 people (headcount). All employees were paid at or above the applicable minimum wage. The gender pay gap was 4%.\n\nAll employees (100%) were covered by collective agreements.\n\nAverage training hours were 14 hours per employee for women and 12 hours per employee for men.",
+        "unverified_numbers": []
+      }
+    }
+  },
+  "drafts": {
+    "B1": {
+      "text": "Bakkerij De Korenschoof has prepared this sustainability report for the reporting year 2026 using option A: Basic Module of the VSME standard. The report is prepared on an individual basis.\n\nThe company is a BV (private limited company) and operates in the bakery sector, classified under NACE code C10.71. Its main operations are in the Netherlands. For the reporting year, turnover was 2,400,000 EUR and the balance sheet total was 850,000 EUR. The company has 24 employees, expressed as headcount.\n\nThe company operates two sites: a bakery and shop in Utrecht, and a shop in Zeist.\n\nMissing: sustainability-related certifications or labels (if applicable); full addresses or geolocation of the sites",
+      "unverified": []
+    },
+    "B2": {
+      "text": "Bakkerij De Korenschoof has practices, policies and future initiatives to support the transition to a more sustainable economy. In 2026 they cover two topics, energy and waste.\n\nOn energy, the company has used LED lighting and heat recovery on its ovens since 2025. On waste, unsold bread is passed on to a food bank and to animal feed.\n\nTo monitor progress, the company has set a target of 20% less gas per kilogram of bread by 2028, compared with 2024. The policies are not publicly available.\n\nMissing: the senior management level responsible for these practices and policies",
+      "unverified": []
+    },
+    "B3": {
+      "text": "**B3 Energy and greenhouse gas emissions**\n\nIn 2026, Bakkerij De Korenschoof consumed a total of 600.5 MWh of energy. Electricity consumption was 180 MWh, of which 60 MWh was renewable. Fuel consumption was 420.5 MWh. Renewable energy therefore amounted to 60 MWh, which is 10% of total energy consumption.\n\nScope 1 greenhouse gas emissions were 76 tCO2e. Scope 2 emissions, calculated with the location-based method, were 54 tCO2e. Gross Scope 1 and 2 emissions together were 130 tCO2e.\n\nBased on turnover of 2,400,000 EUR (reported under B1), the GHG intensity was 54.17 tCO2e per million EUR turnover.",
+      "unverified": []
+    },
+    "B6": {
+      "text": "In the 2026 reporting year, Bakkerij De Korenschoof withdrew a total of 1,350 m3 of water for its bakery operations in the Netherlands.\n\nNo figure for water consumption in water-intensive processes is included in this report.\n\nMissing: water consumption for water-intensive processes (m3); information on whether any sites are located in areas of high water stress.",
+      "unverified": []
+    },
+    "B7": {
+      "text": "In 2026, Bakkerij De Korenschoof applied circular economy principles in two ways. Unsold bread is donated or sold as animal feed, and flour sacks are returned to the mill.\n\nThe bakery generated 0.2 tonnes of hazardous waste and 31 tonnes of non-hazardous waste. Of its waste, 22 tonnes were sent to recycling or reuse.\n\nMissing: total waste generated; annual mass-flow of relevant materials",
+      "unverified": []
+    },
+    "B8": {
+      "text": "In the 2026 reporting year, Bakkerij De Korenschoof had 24 employees (headcount), the same figure reported under B1. All 24 are counted in this B8 disclosure. By gender, the company employed 11 female and 13 male employees (headcount), so women made up 45.8% of the workforce.\n\nBy contract type, 20 employees (headcount) were on permanent contracts and 3 employees (headcount) were on temporary contracts. These two figures do not add up to the total of 24 employees, so the contract breakdown is incomplete and needs to be reconciled before publication.\n\nThe employee turnover rate was 12.5%. Reporting this rate is only required for companies with 50 or more employees, so it is disclosed here voluntarily.\n\nMissing: contract type of the remaining employee(s) needed to reconcile the permanent and temporary figures with the total of 24 headcount",
+      "unverified": []
+    },
+    "B9": {
+      "text": "**B9 Workforce: health and safety**\n\nIn the 2026 reporting year, Bakkerij De Korenschoof recorded 1 recordable work-related accident. The number of fatalities from work-related injuries and ill health was 0 people.\n\nThese figures relate to the company's workforce of 24 headcount employees, as reported under B1.\n\nMissing: rate of recordable work-related accidents (total hours worked not provided)",
+      "unverified": []
+    },
+    "B10": {
+      "text": "In 2026, Bakkerij De Korenschoof employed 24 people (headcount). All employees were paid at or above the applicable minimum wage. The gender pay gap was 4%.\n\nAll employees (100%) were covered by collective agreements.\n\nAverage training hours were 14 hours per employee for women and 12 hours per employee for men.",
+      "unverified": []
+    }
+  },
+  "review": {
+    "summary": "I flagged two issues in B1 to B11.\n\n- **B8 (medium):** Permanent employees (20) plus temporary employees (3) come to 23. B1 and the gender split (11 women and 13 men) both give 24.\n- **B1 (low):** The sites are listed only by town. B1 asks for an address or geolocation for each site.\n\nThe rest of the data is consistent. In B3, the energy total, the Scope 1 and 2 total, the intensity per million EUR and the 10% renewable share all add up. The emission factors implied by the Scope 1 and 2 figures are plausible. The waste, water, health and safety, pay and training figures also look plausible.\n\n**Summary for the company:** Your Basic Module data is almost complete and mostly consistent. Please fix the B8 headcount, which is one employee short of the 24 in B1, and add full site addresses in B1. After that, the report can be written.",
+    "issues": [
+      {
+        "disclosure": "B8",
+        "severity": "medium",
+        "message": "Permanent (20) plus temporary (3) employees add up to 23. B1 and the gender split (11 women and 13 men) both give 24. Find the missing employee and correct the contract-type figures. If there is a third type, such as a zero-hours contract, add it. Then check that the 12.5% turnover rate uses the correct headcount."
+      },
+      {
+        "disclosure": "B1",
+        "severity": "low",
+        "message": "The sites are listed only by town (Utrecht, Zeist). B1 asks for an address or geolocation for each site. Add the street address or coordinates of the bakery, the Utrecht shop and the Zeist shop."
+      }
+    ],
+    "rule_checks": [
+      "B8: permanent plus temporary employees (23) differs from the headcount in B1 (24)."
+    ]
+  },
+  "usage": {
+    "plan": "pro",
+    "plan_name": "Pro",
+    "drafts_used": 8,
+    "drafts_limit": 200,
+    "reviews_used": 1,
+    "reviews_limit": 50,
+    "companies_limit": 10,
+    "tokens_this_month": 17031,
+    "ai_cost_eur_this_month": 0.0
+  },
+  "export_markdown": "# Sustainability report 2026: Bakkerij De Korenschoof (fictional)\n\nPrepared under the Basic Module of the EU Voluntary Standard for sustainability reporting (VSME).\nReporting completeness: 100% of required datapoints.\n\n## B1 Basis for preparation\n\nBakkerij De Korenschoof has prepared this sustainability report for the reporting year 2026 using option A: Basic Module of the VSME standard. The report is prepared on an individual basis.\n\nThe company is a BV (private limited company) and operates in the bakery sector, classified under NACE code C10.71. Its main operations are in the Netherlands. For the reporting year, turnover was 2,400,000 EUR and the balance sheet total was 850,000 EUR. The company has 24 employees, expressed as headcount.\n\nThe company operates two sites: a bakery and shop in Utrecht, and a shop in Zeist.\n\nMissing: sustainability-related certifications or labels (if applicable); full addresses or geolocation of the sites\n\n| Datapoint | Value |\n|---|---|\n| Reporting option | A: Basic Module |\n| Basis of the report | Individual |\n| Legal form | BV |\n| NACE sector code(s) | C10.71 |\n| Balance sheet total | 850,000 EUR |\n| Turnover | 2,400,000 EUR |\n| Number of employees | 24 headcount |\n| Country of main operations | Netherlands |\n| Sites (address or geolocation) | Utrecht (bakery and shop), Zeist (shop) |\n\n## B2 Practices, policies and future initiatives\n\nBakkerij De Korenschoof has practices, policies and future initiatives to support the transition to a more sustainable economy. In 2026 they cover two topics, energy and waste.\n\nOn energy, the company has used LED lighting and heat recovery on its ovens since 2025. On waste, unsold bread is passed on to a food bank and to animal feed.\n\nTo monitor progress, the company has set a target of 20% less gas per kilogram of bread by 2028, compared with 2024. The policies are not publicly available.\n\nMissing: the senior management level responsible for these practices and policies\n\n| Datapoint | Value |\n|---|---|\n| Has practices, policies or future initiatives | yes |\n| Describe them per topic | Energy: LED lighting and heat recovery on the ovens since 2025. Waste: unsold bread goes to a food bank and to animal feed. |\n| Policies are publicly available | no |\n| Targets to monitor them | 20% less gas per kilogram of bread by 2028 compared with 2024. |\n\n## B3 Energy and greenhouse gas emissions\n\n**B3 Energy and greenhouse gas emissions**\n\nIn 2026, Bakkerij De Korenschoof consumed a total of 600.5 MWh of energy. Electricity consumption was 180 MWh, of which 60 MWh was renewable. Fuel consumption was 420.5 MWh. Renewable energy therefore amounted to 60 MWh, which is 10% of total energy consumption.\n\nScope 1 greenhouse gas emissions were 76 tCO2e. Scope 2 emissions, calculated with the location-based method, were 54 tCO2e. Gross Scope 1 and 2 emissions together were 130 tCO2e.\n\nBased on turnover of 2,400,000 EUR (reported under B1), the GHG intensity was 54.17 tCO2e per million EUR turnover.\n\n| Datapoint | Value |\n|---|---|\n| Electricity consumption | 180 MWh |\n| of which renewable | 60 MWh |\n| Fuel consumption | 420.5 MWh |\n| Scope 1 emissions | 76 tCO2e |\n| Scope 2 emissions (location-based) | 54 tCO2e |\n| Turnover (from B1) | 2,400,000 EUR |\n| Total energy consumption | 600.5 MWh |\n| Renewable energy | 60 MWh |\n| Renewable share of energy | 10% |\n| Gross Scope 1 and 2 emissions | 130 tCO2e |\n| GHG intensity | 54.17 tCO2e per million EUR turnover |\n\n## B4 Pollution of air, water and soil\n\n| Datapoint | Value |\n|---|---|\n| Already reports pollutant emissions by law or under an EMS | no |\n\n## B5 Biodiversity\n\n| Datapoint | Value |\n|---|---|\n| Sites in or near biodiversity-sensitive areas | 0 sites |\n\n## B6 Water\n\nIn the 2026 reporting year, Bakkerij De Korenschoof withdrew a total of 1,350 m3 of water for its bakery operations in the Netherlands.\n\nNo figure for water consumption in water-intensive processes is included in this report.\n\nMissing: water consumption for water-intensive processes (m3); information on whether any sites are located in areas of high water stress.\n\n| Datapoint | Value |\n|---|---|\n| Total water withdrawal | 1,350 m3 |\n\n## B7 Resource use, circular economy and waste\n\nIn 2026, Bakkerij De Korenschoof applied circular economy principles in two ways. Unsold bread is donated or sold as animal feed, and flour sacks are returned to the mill.\n\nThe bakery generated 0.2 tonnes of hazardous waste and 31 tonnes of non-hazardous waste. Of its waste, 22 tonnes were sent to recycling or reuse.\n\nMissing: total waste generated; annual mass-flow of relevant materials\n\n| Datapoint | Value |\n|---|---|\n| Circular economy principles applied | Unsold bread is donated or sold as animal feed; flour sacks are returned to the mill. |\n| Hazardous waste | 0.2 tonnes |\n| Non-hazardous waste | 31 tonnes |\n| Waste sent to recycling or reuse | 22 tonnes |\n\n## B8 Workforce: general characteristics\n\nIn the 2026 reporting year, Bakkerij De Korenschoof had 24 employees (headcount), the same figure reported under B1. All 24 are counted in this B8 disclosure. By gender, the company employed 11 female and 13 male employees (headcount), so women made up 45.8% of the workforce.\n\nBy contract type, 20 employees (headcount) were on permanent contracts and 3 employees (headcount) were on temporary contracts. These two figures do not add up to the total of 24 employees, so the contract breakdown is incomplete and needs to be reconciled before publication.\n\nThe employee turnover rate was 12.5%. Reporting this rate is only required for companies with 50 or more employees, so it is disclosed here voluntarily.\n\nMissing: contract type of the remaining employee(s) needed to reconcile the permanent and temporary figures with the total of 24 headcount\n\n| Datapoint | Value |\n|---|---|\n| Employees on permanent contracts | 20 headcount |\n| Employees on temporary contracts | 3 headcount |\n| Female employees | 11 headcount |\n| Male employees | 13 headcount |\n| Employee turnover rate | 12.5% |\n| Number of employees (from B1) | 24 headcount |\n| Employees counted in B8 | 24 headcount |\n| Share of women in the workforce | 45.8% |\n\n## B9 Workforce: health and safety\n\n**B9 Workforce: health and safety**\n\nIn the 2026 reporting year, Bakkerij De Korenschoof recorded 1 recordable work-related accident. The number of fatalities from work-related injuries and ill health was 0 people.\n\nThese figures relate to the company's workforce of 24 headcount employees, as reported under B1.\n\nMissing: rate of recordable work-related accidents (total hours worked not provided)\n\n| Datapoint | Value |\n|---|---|\n| Recordable work-related accidents | 1 accidents |\n| Fatalities from work-related injuries and ill health | 0 people |\n| Number of employees (from B1) | 24 headcount |\n\n## B10 Workforce: remuneration, collective bargaining and training\n\nIn 2026, Bakkerij De Korenschoof employed 24 people (headcount). All employees were paid at or above the applicable minimum wage. The gender pay gap was 4%.\n\nAll employees (100%) were covered by collective agreements.\n\nAverage training hours were 14 hours per employee for women and 12 hours per employee for men.\n\n| Datapoint | Value |\n|---|---|\n| All employees paid at or above the applicable minimum wage | yes |\n| Gender pay gap | 4% |\n| Employees covered by collective agreements | 100% |\n| Average training hours, women | 14 hours per employee |\n| Average training hours, men | 12 hours per employee |\n| Number of employees (from B1) | 24 headcount |\n\n## B11 Convictions and fines for corruption and bribery\n\n| Datapoint | Value |\n|---|---|\n| Convictions | 0 convictions |\n| Total fines | 0 EUR |\n\n*Draft texts were written with AI assistance from the data above and should be reviewed before publication.*"
+}

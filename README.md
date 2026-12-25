@@ -4,6 +4,8 @@
 
 ![tests](https://github.com/tjebbel/vsme-report-copilot/actions/workflows/ci.yml/badge.svg)
 
+**[See one recorded run on a fictional bakery](https://huggingface.co/spaces/Tjebbe/vsme-report-copilot)**: the inputs, the calculated metrics, eight drafted disclosures and the review that finds a planted inconsistency. It is a recording made with [`scripts/record_demo.py`](scripts/record_demo.py) ([`demo/recording.json`](demo/recording.json)); the page does not call a model.
+
 Banks, investors and large customers ask SMEs for sustainability data, and since 2026 the EU Voluntary Standard (Delegated Regulation (EU) 2026/1560, formerly VSME) is the format those requests are meant to stay within. This app takes a company through the Basic Module, disclosures B1 to B11:
 
 1. **Sign up** and add the company.
