@@ -102,3 +102,19 @@ def test_review_agent_uses_tools_and_flags_issues(client, auth, report_id, llm):
     tool_outputs = [m.content for m in llm.calls[-1][1] if m.role == "tool"]
     assert '"missing_required"' in tool_outputs[0] and tool_outputs[1] == "20 + 3 = 23"
     assert client.get("/api/billing/usage", headers=auth).json()["reviews_used"] == 1
+
+
+def test_demo_recording_script_runs_end_to_end(tmp_path):
+    import importlib.util
+    from pathlib import Path
+
+    from fakes import ScriptedLLM, answer, call
+
+    spec = importlib.util.spec_from_file_location("record_demo", Path(__file__).resolve().parents[1] / "scripts" / "record_demo.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    llm = ScriptedLLM(replies=[call("flag_issue", code="B8", severity="high", message="23 is not 24."), answer("One issue.")])
+    recording = module.record(llm_factory=lambda: llm, out=tmp_path / "recording.json")
+    assert set(recording["drafts"]) == set(module.DRAFT)
+    assert recording["review"]["issues"][0]["disclosure"] == "B8"
+    assert "B3" in recording["export_markdown"] and (tmp_path / "recording.json").exists()
