@@ -25,7 +25,7 @@ So the copilot writes the company's Basic Module data into the official **VS Dig
 
 ## What research says about the problem
 
-I read these papers as abstracts, so treat the summaries as pointers.
+These summaries are based on the abstracts, so treat them as pointers.
 
 * **SMEs lack capacity.** A review of 37 studies sorts the barriers into financial, attitudinal, knowledge and technology, organisational, regulatory and socio-environmental ones ([Setyaningsih et al. 2024](https://doi.org/10.1080/23311975.2023.2298215)). Among 203 accounting practitioners, missing knowledge, resources and data-capture tools held reporting back ([O'Reilly et al. 2024](https://doi.org/10.1108/jaar-08-2023-0250)). Hence plain-language forms, a list of what is missing and a drafted text in one place.
 * **No promise of cheaper credit.** Disclosure goes with a lower cost of debt in EU companies ([Eliwa et al. 2021](https://doi.org/10.1016/j.cpa.2019.102097)), but among listed Italian SMEs environmental disclosure went with a *higher* cost of capital, except in family firms ([Gjergji et al. 2020](https://doi.org/10.1002/bse.2647)). These are associations in listed firms. The app is built to answer data requests, not to lower an interest rate.
