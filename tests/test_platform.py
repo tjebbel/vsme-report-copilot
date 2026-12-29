@@ -42,9 +42,12 @@ def test_save_parses_dutch_numbers_and_tracks_completeness(client, auth, report_
     assert result["errors"] == {} and (result["filled"], result["required"]) == (8, 8)
     report = client.get(f"/api/reports/{report_id}", headers=auth).json()
     assert report["datapoints"]["B1.turnover_eur"] == "2400000"
-    assert report["completeness"]["B8"]["required"] == 4  # turnover rate only from 50 employees
-    client.put(f"/api/reports/{report_id}/disclosures/B1", json={"values": {**B1, "employees": "60"}}, headers=auth)
-    assert client.get(f"/api/reports/{report_id}", headers=auth).json()["completeness"]["B8"]["required"] == 5
+    required = lambda: {code: part["required"] for code, part in client.get(f"/api/reports/{report_id}", headers=auth).json()["completeness"].items()}  # noqa: E731
+    assert required()["B3"] == 4 and required()["B8"] == 4
+    client.put(f"/api/reports/{report_id}/disclosures/B1", json={"values": {**B1, "employees": "10"}}, headers=auth)
+    assert (required()["B3"], required()["B6"], required()["B7"], required()["B8"]) == (0, 0, 0, 4)  # voluntary up to 10 employees
+    client.put(f"/api/reports/{report_id}/disclosures/B1", json={"values": {**B1, "employees": ""}}, headers=auth)
+    assert required()["B3"] == 4  # an unknown headcount is not a small company
 
 
 def test_derived_metrics_and_consistency_checks(client, auth, report_id):

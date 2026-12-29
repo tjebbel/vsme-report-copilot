@@ -4,6 +4,8 @@ document.addEventListener("click", (event) => {
   if (draft) streamDraft(draft);
   const totals = event.target.closest("[data-use-calculated]");
   if (totals) useCalculated(totals);
+  const add = event.target.closest("[data-add-row]");
+  if (add) addRow(add);
 });
 document.addEventListener("focusin", (event) => {
   if (event.target.matches("[data-select-all]")) event.target.select();
@@ -85,6 +87,22 @@ function handle(message, target, meta) {
     meta.textContent = message.message;
     meta.classList.add("error");
   }
+}
+
+// Adds an empty row to a table in a form. Without JavaScript there is always one empty row, and more after saving.
+function addRow(button) {
+  const body = button.closest("fieldset").querySelector("tbody");
+  const row = body.rows[body.rows.length - 1].cloneNode(true);
+  const index = body.rows.length;
+  for (const input of row.querySelectorAll("input, select")) {
+    input.name = input.name.replace(/\.\d+\./, `.${index}.`);
+    input.value = "";
+  }
+  row.querySelectorAll("small").forEach((name) => name.remove());
+  const number = row.querySelector(".row-number");
+  if (number) number.textContent = index + 1;
+  body.append(row);
+  row.querySelector("input, select").focus();
 }
 
 // Copies the calculator's totals into the B3 form. The user still has to save.

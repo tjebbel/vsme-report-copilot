@@ -7,6 +7,7 @@ installed, that the template's own formulas compute the expected totals from the
 """
 
 import io
+import json
 import shutil
 import subprocess
 import warnings
@@ -17,21 +18,38 @@ import pytest
 
 from app import vsme
 from app.services import efrag_template as et
+from app.services import reports
 
 VALUES = {
     "B1.reporting_option": "A: Basic Module", "B1.basis": "Individual", "B1.legal_form": "B.V.",
     "B1.balance_sheet_total_eur": "2400000", "B1.turnover_eur": "5100000", "B1.employees": "42",
     "B1.country": "Netherlands", "B1.nace_code": "C10.71 and 47.24", "B1.employee_counting": "At the end of the reporting period",
     "B1.compliance_statement": "This report follows the Basic Module of the Voluntary Standard.", "B1.certifications": "SKAL organic, 2025",
+    "B1.sites": json.dumps([{"address": "Voorbeeldstraat 1", "postal_code": "0000 AA", "city": "Utrecht", "country": "Netherlands (Kingdom of the)"},
+                            {"address": "Voorbeeldlaan 2", "postal_code": "0000 AB", "city": "Zeist", "country": "Netherlands (Kingdom of the)"}]),
+    "B2.has_measures": "yes", "B2.policies_public": "no", "B2.targets": "20% less gas per kilogram of bread by 2028.",
+    "B2.measures": json.dumps([{"topic": "Climate change", "description": "Heat recovery on the ovens."}, {"topic": "Business conduct", "description": "Code of conduct."}]),
+    "B5.has_sensitive_sites": "yes", "B5.nature_sites": json.dumps([{"site": "2", "area": "Example nature area", "location": "Near the area"}]),
     "B7.circular_practices": "Unsold bread goes to a farm as feed.",
+    "B7.waste": json.dumps([{"type": "20 01 08", "amount": "14", "unit": "tonnes", "recycled_pct": "100", "reuse_pct": "0"},
+                            {"type": "20 03 01", "amount": "9000", "unit": "kg", "recycled_pct": "0", "reuse_pct": "0"},
+                            {"type": "20 01 21", "amount": "0.2", "unit": "tonnes", "recycled_pct": "80", "reuse_pct": "10"}]),
+    "B7.materials": json.dumps([{"name": "Flour", "amount": "310", "unit": "tonnes"}]),
+    "B8.by_country": json.dumps([{"country": "Netherlands (Kingdom of the)", "employees": "40"}, {"country": "Belgium", "employees": "2"}]),
     "B1.identifier_scheme": "LEI", "B1.identifier": "9999EXAMPLEBAKERY020",
     "B3.electricity_mwh": "420.5", "B3.electricity_renewable_mwh": "120", "B3.fuels_mwh": "310",
     "B3.scope1_tco2e": "58.2", "B3.scope2_location_tco2e": "130",
-    "B6.water_withdrawal_m3": "1500", "B6.water_consumption_m3": "300", "B6.water_consumption_stress_m3": "40",
+    "B6.water_withdrawal_m3": "1500", "B6.water_intensive": "yes", "B6.water_consumption_m3": "300", "B6.water_consumption_stress_m3": "40",
     "B8.employees_permanent": "35", "B8.employees_female": "18", "B8.employees_male": "24", "B8.employees_other": "0",
-    "B9.recordable_accidents": "1", "B9.fatalities": "0", "B10.minimum_wage_met": "yes",
+    "B9.recordable_accidents": "1", "B9.accident_rate_basis": "100", "B9.fatalities": "0", "B10.minimum_wage_met": "yes",
+    "B10.pay_gap_required": "yes", "B10.hourly_pay_male_eur": "24", "B10.hourly_pay_female_eur": "22.8", "B10.employees_covered": "40", "B10.training_hours": "546",
     "B11.convictions": "0", "B11.fines_eur": "0",
 }
+
+
+def as_sent(code: str) -> dict[str, object]:
+    """The stored values of one disclosure as an API client sends them: a table is a list of rows."""
+    return {key.split(".", 1)[1]: json.loads(value) if value.startswith("[") else value for key, value in VALUES.items() if key.startswith(f"{code}.")}
 
 
 def load(data: bytes, **kwargs) -> openpyxl.Workbook:
@@ -65,6 +83,7 @@ def test_plan_maps_basic_module_to_template_elements():
     assert cells["General Information!E178"].startswith("NACE C - 10.71") and cells["General Information!E179"].startswith("NACE G - 47.24")
     assert (cells["General Information!D4"], cells["General Information!E4"]) == ("LEI", VALUES["B1.identifier"])
     assert cells["UndertakingAppliesCircularEconomyPrinciples"] == "YES" and cells["General Information!E392"] is True
+    assert cells["Environmental Disclosures!D316"] == "    20 01 08 - Non-Hazardous - Biodegradable kitchen and canteen waste" and cells["Environmental Disclosures!L318"] == 0.1
     # Things the copilot cannot fill honestly are listed, not guessed.
     assert any("Fuel Converter" in item for item in plan.to_complete)
 
@@ -101,6 +120,9 @@ def test_none_is_not_a_practice():
 def test_choices_in_the_form_are_those_of_the_template():
     assert set(vsme.EMPLOYEE_COUNTING) == set(et.enumeration("enum_employee_methodology"))
     assert set(vsme.IDENTIFIERS) == set(et.enumeration("enum_ListIdentifier"))
+    assert set(vsme.UNITS.values()) == set(et.enumeration("enum_ListUnitMeasurement"))
+    header = load(et.TEMPLATE.read_bytes(), data_only=True)["General Information"][507]
+    assert tuple(" ".join(cell.value.split()) for cell in header if cell.value) == vsme.TOPICS
 
 
 def test_unknown_split_and_legal_form_are_not_guessed():
@@ -178,10 +200,23 @@ def test_template_formulas_compute_from_exported_inputs(tmp_path):
     assert env["K12"].value == pytest.approx(420.5)  # electricity total = renewable + non-renewable
     assert env["D303"].value == pytest.approx(300)  # water consumption = withdrawal - discharge
     assert social["D11"].value == 7  # temporary contracts = 42 employees - 35 permanent
+    assert env["J416"].value == pytest.approx(0.2) and env["J417"].value == pytest.approx(23)  # hazardous and other waste, in tonnes
+    assert env["D191"].value.endswith("Voorbeeldlaan 2")  # the site in B5 is found in the list of B1
+
+    # The app shows the same derived figures as the template calculates.
+    metrics = reports.metrics(VALUES)
+    assert social["D138"].value == pytest.approx(metrics["accident_rate"].value, abs=0.01)
+    assert social["D146"].value * 100 == pytest.approx(metrics["pay_gap"].value, abs=0.1)
+    assert social["D148"].value * 100 == pytest.approx(metrics["coverage"].value, abs=0.1)
+    assert social["D155"].value == pytest.approx(metrics["training"].value, abs=0.1)
+    assert (env["J422"].value + env["J423"].value) * 100 == pytest.approx(metrics["waste_diverted"].value, abs=0.1)
+
+    # And with everything filled in, the template has nothing left to ask for.
+    assert et.unfinished_sections(out / "export.xlsx") == []
 
 
 def test_api_export_and_summary(client, auth, report_id):
-    b1 = {k.split(".", 1)[1]: v for k, v in VALUES.items() if k.startswith("B1.")}
+    b1 = as_sent("B1")
     b1.update({"nace_code": "C10.71"})
     assert client.put(f"/api/reports/{report_id}/disclosures/B1", json={"values": b1}, headers=auth).status_code == 200
     summary = client.get(f"/api/reports/{report_id}/export/efrag", headers=auth).json()

@@ -4,13 +4,13 @@
 
 ![tests](https://github.com/tjebbel/vsme-report-copilot/actions/workflows/ci.yml/badge.svg)
 
-**[See one recorded run on a fictional bakery](https://huggingface.co/spaces/Tjebbe/vsme-report-copilot)**: the inputs, the calculated metrics, eight drafted disclosures and the review that finds a planted inconsistency. It is a recording made with [`scripts/record_demo.py`](scripts/record_demo.py) ([`demo/recording.json`](demo/recording.json)); the page does not call a model.
+**[See one recorded run on a fictional bakery](https://huggingface.co/spaces/Tjebbe/vsme-report-copilot)**: the inputs, the calculated metrics, eight drafted disclosures and the review that finds a planted inconsistency. It is a recording of 25 December made with [`scripts/record_demo.py`](scripts/record_demo.py) ([`demo/recording.json`](demo/recording.json)); the page does not call a model. The forms have changed since: see [the fields follow the law](#the-fields-follow-the-law-not-the-recommendation).
 
 Banks, investors and large customers ask SMEs for sustainability data, and since 2026 the EU Voluntary Standard (Delegated Regulation (EU) 2026/1560, formerly VSME) is the format those requests are meant to stay within. This app takes a company through the Basic Module, disclosures B1 to B11:
 
 1. **Sign up** and add the company.
-2. **Enter the data** in eleven short forms. Dutch and English notation are both understood, `2.400.000` and `420,5` as well as `420.5`. A number that could mean two things a factor of a thousand apart, such as `180,000`, is refused with both readings. For B3, a **calculator** turns kWh, m³, litres and GJ from the energy bills into MWh and Scope 1 and 2 emissions, showing the factor behind each line.
-3. **See what is missing and what does not add up**: completeness per disclosure, consistency checks, likely unit mistakes (kWh entered as MWh, kilograms as tonnes), and derived values such as GHG intensity and the renewable share, calculated in code rather than by the model.
+2. **Enter the data** in eleven short forms. Waste, sites and other lists are tables in the form, with the official codes offered while you type. Dutch and English notation are both understood, `2.400.000` and `420,5` as well as `420.5`. A number that could mean two things a factor of a thousand apart, such as `180,000`, is refused with both readings. For B3, a **calculator** turns kWh, m³, litres and GJ from the energy bills into MWh and Scope 1 and 2 emissions, showing the factor behind each line.
+3. **See what is missing and what does not add up**: completeness per disclosure, consistency checks, likely unit mistakes (kWh entered as MWh, kilograms as tonnes), and derived values such as the renewable share, the accident rate and the share of waste that is recycled, calculated in code rather than by the model.
 4. **Draft each section with AI**, in English or Dutch, streamed word by word. The model only sees that company's data, and any number in the draft that is not in the data is flagged.
 5. **Check the data with an AI review agent** that reads the disclosures through tools, recalculates sums and flags problems.
 6. **Export** to **EFRAG's official VS Digital Template**, to **Inline XBRL** (made and validated by EFRAG's own converter), or as Markdown.
@@ -20,11 +20,27 @@ Plans limit AI use per month, upgrades go through Stripe Checkout (test mode), e
 
 ## Why export to EFRAG's template
 
-A report only helps an SME if the bank or customer can use it. Large companies may not ask SMEs in their value chain for more than the Voluntary Standard covers (the value-chain cap), and EFRAG publishes a Digital Template in Excel, a licence-free XBRL taxonomy, and a converter that turns a filled template into machine-readable Inline XBRL, open source under the MIT licence, so software can build on them. Dutch banks have worked together since 2023 on uniform ESG data definitions, so that clients are not asked for the same data in different ways (the NVB's ESG Data project, run by SBR Nexus since 2025).
+A report only helps an SME if the bank or customer can use it. For their own sustainability reporting, large companies may only ask SMEs in their value chain for the datapoints in Annex II of the Voluntary Standard (the value-chain cap), and EFRAG publishes a Digital Template in Excel, a licence-free XBRL taxonomy, and a converter that turns a filled template into machine-readable Inline XBRL, open source under the MIT licence, so software can build on them. Dutch banks have worked together since 2023 on uniform ESG data definitions, so that clients are not asked for the same data in different ways (the NVB's ESG Data project, run by SBR Nexus since 2025).
 
-So the copilot writes the company's Basic Module data into the official **VS Digital Template 2.0.1** (published 1 December 2026), cell by cell, under the XBRL element names EFRAG's converter reads. It fills 30+ datapoints, from the company identifier to B11 fines, and lists what is left for Excel: fuel quantities for the template's converter sheet, waste by EU waste code, and rates such as the pay gap that the template calculates itself. The template only accepts its own lists, so the app translates: "Nederland" becomes "Netherlands (Kingdom of the)", and an SBI or NACE code becomes the full name of that class. What it cannot match, it leaves to the user. Values go straight into the sheet XML, because round-tripping the workbook through a spreadsheet library drops its dropdowns and checks. A CI job opens the export in LibreOffice and confirms that the template's own formulas compute the right totals from the exported inputs.
+So the copilot writes the company's Basic Module data into the official **VS Digital Template 2.0.1** (published 1 December 2026), cell by cell, under the XBRL element names EFRAG's converter reads. It fills every table of the Basic Module except subsidiaries, pollutants and the fuel converter, from the company identifier and the waste by European waste code to B11 fines, and lists what is left for Excel. The template only accepts its own lists, so the app translates: "Nederland" becomes "Netherlands (Kingdom of the)", and an SBI or NACE code becomes the full name of that class. What it cannot match, it leaves to the user. Values go straight into the sheet XML, because round-tripping the workbook through a spreadsheet library drops its dropdowns and checks. A CI job opens the export in LibreOffice, compares the totals and rates the template calculates with those of the app, and checks that the template marks no section as unfinished.
 
 A filled template is still a spreadsheet. The last step, Inline XBRL, is what software can read, and for that the app calls [EFRAG's converter](https://github.com/EFRAG-EU/Digital-Template-to-XBRL-Converter) instead of a rewrite of it. LibreOffice first calculates the workbook, because the converter reads the results of formulas and a file written without Excel does not hold them yet. The [`inline xbrl`](.github/workflows/ixbrl.yml) workflow converts the export of a fictional bakery: **the XBRL validator in EFRAG's converter reports no errors or warnings on [the result](demo/sample-report.html)** ([see it as a page](https://tjebbe-vsme-report-copilot.static.hf.space/sample-report.html)). Valid is not the same as complete. The page also shows which sections the template marks as unfinished.
+
+## The fields follow the law, not the recommendation
+
+The first version of the forms was based on the VSME recommendation of 2025. Delegated Regulation (EU) 2026/1560 kept most of it, but not all, and filling EFRAG's new template exposed the differences. On 29 December 2026 every field was compared with Annex I of the regulation and with the template:
+
+| Disclosure | 2025 recommendation | Adopted standard, and now this app |
+|---|---|---|
+| B3 | GHG intensity per turnover | Not asked; the app still shows it as an extra figure |
+| B5 | Area of the sites in hectares | The name of the biodiversity-sensitive area |
+| B7 | Amounts recycled and disposed | Share recycled and share prepared for reuse, per type of waste |
+| B8 | Turnover rate from 50 employees | Moved to C5, in the Comprehensive Module |
+| B9 | Accident rate | Rate per 100 or per 500 full-time workers, in the template |
+| B10 | Training hours by gender; pay gap from 150 employees | Average training hours per employee; pay gap only if the law already asks for it |
+| B3, B6, B7 | For every company | Voluntary up to 10 employees |
+
+The recorded demo of 25 December still shows the earlier fields.
 
 ## What research says about the problem
 
@@ -52,7 +68,7 @@ flowchart TD
 |---|---|---|
 | API gateway | [`app/gateway.py`](app/gateway.py) | Argon2 password hashing, JWT in an httpOnly cookie or a bearer header, rate limits per user, per IP address and per account (Redis when configured), refusal of cross-site posts, security headers, request ids and timing logs |
 | Accounts | [`app/services/accounts.py`](app/services/accounts.py), [`app/services/mail.py`](app/services/mail.py) | Sign-up, login, password change, reset by email, a JSON copy of all stored data, account deletion |
-| Business logic API | [`app/services/reports.py`](app/services/reports.py), [`app/vsme.py`](app/vsme.py) | The B1 to B11 datapoint model, validation, completeness with size-dependent requirements, derived metrics, consistency checks, export |
+| Business logic API | [`app/services/reports.py`](app/services/reports.py), [`app/vsme.py`](app/vsme.py), [`app/services/template_lists.py`](app/services/template_lists.py) | The B1 to B11 datapoint model, tables, the official lists of countries, sectors and wastes, validation, completeness with size-dependent requirements, derived metrics, consistency checks, export |
 | AI agent service | [`app/services/ai.py`](app/services/ai.py) | Streamed drafting from the data only, a number check on every draft, and a review agent with `get_disclosure`, `calculate` and `flag_issue` tools |
 | Billing service | [`app/services/billing.py`](app/services/billing.py), [`app/services/payments.py`](app/services/payments.py) | Free and Pro plans, monthly usage per user, 402 when a limit is reached; Stripe Checkout, customer portal and signed webhooks |
 | Data and storage | [`app/models.py`](app/models.py), [`app/db.py`](app/db.py) | SQLAlchemy 2.0 on SQLite locally or PostgreSQL in Docker; Redis for shared rate limits |
@@ -66,7 +82,7 @@ The JSON API is documented at `/docs` (OpenAPI).
 
 ### Design choices
 
-* **The model writes, the code calculates.** Totals, shares and GHG intensity come from Python; the prompt hands them to the model as given values. A number check compares every figure in the draft with the data and flags the rest.
+* **The model writes, the code calculates.** Totals, shares and rates come from Python; the prompt hands them to the model as given values. A number check compares every figure in the draft with the data and flags the rest.
 * **Pay only for new work.** A draft is keyed by a hash of its inputs, model and prompt version. Unchanged data replays the stored draft without an LLM call or a credit.
 * **Fair metering.** Usage is reserved before the AI call and refunded when the call fails, the credit-reservation pattern Stripe recommends for AI products. Counting and reserving happen under a lock on the user's row, so parallel requests cannot overrun a plan; a test sends twelve at once.
 * **A misread number is a wrong report.** `0.125` typed as 125, or a stored `12.375` that comes back as 12375 on the next save, is an error no language model check would find. So the parser refuses what it cannot be sure of, the form shows how it read `1.250`, and saving an unchanged form changes nothing.
@@ -146,6 +162,8 @@ curl -X POST localhost:8000/api/companies -H "$AUTH" -H 'content-type: applicati
 curl -X POST localhost:8000/api/companies/1/reports -H "$AUTH" -H 'content-type: application/json' -d '{"year": 2026}'
 curl -X PUT localhost:8000/api/reports/1/disclosures/B3 -H "$AUTH" -H 'content-type: application/json' \
      -d '{"values": {"electricity_mwh": "180", "fuels_mwh": "420,5", "scope1_tco2e": "76", "scope2_location_tco2e": "54"}}'
+curl -X PUT localhost:8000/api/reports/1/disclosures/B7 -H "$AUTH" -H 'content-type: application/json' \
+     -d '{"values": {"circular_practices": "none", "waste": [{"type": "20 01 08", "amount": 14, "unit": "tonnes", "recycled_pct": 100, "reuse_pct": 0}]}}'
 curl -N -X POST localhost:8000/api/reports/1/disclosures/B3/draft -H "$AUTH"    # streams events
 curl -X PATCH localhost:8000/api/reports/1 -H "$AUTH" -H 'content-type: application/json' -d '{"language": "nl"}'   # Dutch drafts
 curl -o report.xlsx localhost:8000/api/reports/1/export.xlsx -H "$AUTH"          # EFRAG VS Digital Template
@@ -161,7 +179,7 @@ TEST_DATABASE_URL=postgresql+psycopg://user@host/db pytest  # the same suite on 
 ruff check .
 ```
 
-124 tests, without an API key: a scripted stand-in for the LLM drives streaming, the cache, the number check, quotas under parallel requests, rate limits, refunds on failure, the review agent's tool loop, Dutch drafts and the HTMX pages. [`tests/test_security.py`](tests/test_security.py) covers password guessing, session ends, cross-site posts, headers and odd input, and [`tests/test_numbers_and_units.py`](tests/test_numbers_and_units.py) the reading of typed numbers. The converter has a stand-in in the ordinary suite; the `inline xbrl` workflow runs the real one. Stripe webhooks are tested with signed, tampered, replayed and duplicate events. The EFRAG export is checked for structure (formulas, dropdowns and named ranges untouched) and, where LibreOffice is installed, for the template's own calculations. CI runs the suite on Python 3.12 and 3.13, against PostgreSQL 16, and the LibreOffice check.
+139 tests, without an API key: a scripted stand-in for the LLM drives streaming, the cache, the number check, quotas under parallel requests, rate limits, refunds on failure, the review agent's tool loop, Dutch drafts and the HTMX pages. [`tests/test_security.py`](tests/test_security.py) covers password guessing, session ends, cross-site posts, headers and odd input, [`tests/test_numbers_and_units.py`](tests/test_numbers_and_units.py) the reading of typed numbers, and [`tests/test_tables.py`](tests/test_tables.py) the fields with rows. The converter has a stand-in in the ordinary suite; the `inline xbrl` workflow runs the real one. Stripe webhooks are tested with signed, tampered, replayed and duplicate events. The EFRAG export is checked for structure (formulas, dropdowns and named ranges untouched) and, where LibreOffice is installed, for the template's own calculations. CI runs the suite on Python 3.12 and 3.13, against PostgreSQL 16, and the LibreOffice check.
 
 ## Trade-offs and what to change next
 
@@ -170,7 +188,8 @@ ruff check .
 * **Credits reserved before each model call.** A failed call is refunded and a user can never overspend the plan, at the price of one more database write per request.
 * **Plain HTTPS calls to Stripe instead of the SDK.** Fewer dependencies and a webhook handler that is short enough to read in full, without the SDK's typed objects and automatic API versioning.
 * **EFRAG's converter as a separate program.** It is the reference implementation, so its verdict counts and new taxonomy versions come with an update. The price is a second environment, LibreOffice and about half a minute per report.
-* **First in line:** forms for the tables that are still left for Excel: fuels, waste by code and sites.
+* **Tables stored as JSON in one column.** A waste table is saved and validated as one datapoint, which keeps the model of the report simple. Questions across companies, such as all mixed waste in a sector, would need real tables.
+* **First in line:** a form for the fuel quantities of the template's converter sheet, whose heating values differ from the Dutch ones in the calculator, and a new demo recording with the current fields.
 
 ## Limits
 
@@ -179,18 +198,20 @@ ruff check .
 * No email verification: an account works before the address is confirmed.
 * The tables are created at start-up. A change to an existing table needs a migration tool such as Alembic before the app holds data worth keeping.
 * Behind a reverse proxy, set `FORWARDED_ALLOW_IPS` to its address and `COOKIE_SECURE=true`; otherwise every visitor shares one IP address in the rate limits.
-* Only the Basic Module. The forms are a plain-language selection of its datapoints, and the template export covers the datapoints the forms collect: check the official text and EFRAG's validation sheet before filing.
+* Only the Basic Module, in plain language, compared with the regulation but not reviewed by a lawyer. Subsidiaries, pollutants, fuels and omitted disclosures are entered in the template. Check the official text and EFRAG's validation sheet before filing.
 * No vector database: drafting works from structured data, so it does not need retrieval. The [ESG RAG assistant](https://github.com/tjebbel/esg-rag-assistant) covers search over the standard's text.
 
 ## Ideas to extend
 
-* The Comprehensive Module (C1 to C9), and the remaining Basic Module tables (sites, waste by code, fuels) in the template export.
+* The Comprehensive Module (C1 to C9), and the remaining Basic Module tables (subsidiaries, pollutants, fuels).
+* A share link that shows only what the value-chain cap allows a customer to ask: the datapoints of Annex II.
 * Usage-based billing with Stripe meters for AI drafts beyond the plan.
 * Ask the ESG RAG assistant for guidance next to each form.
 
 ## Sources
 
 * Emission factors for 2025: [co2emissiefactoren.nl](https://co2emissiefactoren.nl) (natural gas 1.779 kg CO2e per Nm³, diesel B7 2.462 and petrol E10 2.139 per litre, electricity of unknown origin 0.220 per kWh, average heat network 31.95 per GJ, all TTW). Heating values: natural gas 31.65 MJ per Nm³ from the [Netherlands list of fuels, January 2026](https://english.rvo.nl/sites/default/files/2026-06/the-Netherlands-list-of-fuels-January-2026.pdf); diesel 36.0 and petrol 31.4 MJ per litre from the notes in the [2024 factor list](https://www.co2emissiefactoren.nl/wp-content/uploads/2024/03/CO2emissiefactoren-2024-2015-dd-20-3-2024.pdf)
+* [Delegated Regulation (EU) 2026/1560](https://eur-lex.europa.eu/eli/reg_del/2026/1560/oj/eng), Annex I (the Voluntary Standard) and Annex II (the value-chain cap)
 * [EFRAG: VS Digital Template and XBRL Taxonomy](https://www.efrag.org/en/vs-digital-template-and-xbrl-taxonomy) and the [Digital-Template-to-XBRL converter](https://github.com/EFRAG-EU/Digital-Template-to-XBRL-Converter) (MIT)
 * [Ondernemersplein: CSRD voor mkb-bedrijven](https://ondernemersplein.overheid.nl/duurzaam-ondernemen/duurzame-bedrijfsvoering/csrd-voor-mkb-bedrijven-dit-moet-u-weten/) (value-chain cap) and [Accountancy Vanmorgen on the NVB ESG Data project](https://www.accountancyvanmorgen.nl/?p=135005)
 * [Stripe: usage-based billing for AI companies](https://stripe.com/resources/more/ai-companies-and-usage-based-billing)

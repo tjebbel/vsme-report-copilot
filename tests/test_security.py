@@ -227,7 +227,7 @@ def test_odd_input_gives_a_message_not_a_crash(client, auth, report_id):
     company = re.search(r'action="/companies/(\d+)/reports"', client.get("/dashboard").text).group(1)
     assert "between 2020 and 2100" in client.post(f"/companies/{company}/reports", data={"year": "-5"}).text
     report = client.post(f"/companies/{company}/reports", data={"year": "2026"}, follow_redirects=False).headers["location"]
-    client.post(f"{report}/disclosures/B1", data={"sites": "Utrecht | shop\nZeist\x00"})
+    client.post(f"{report}/disclosures/B1", data={"certifications": "Utrecht | shop\nZeist\x00"})
     exported = client.get(f"/api{report}/export.md")
     assert exported.status_code == 200 and "vsme-report-odz-bv-test-2026.md" in exported.headers["content-disposition"]
     assert "Utrecht \\| shop<br>Zeist |" in exported.text

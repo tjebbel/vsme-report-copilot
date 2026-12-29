@@ -7,7 +7,7 @@ import sys
 import zipfile
 
 import pytest
-from test_efrag_export import VALUES
+from test_efrag_export import VALUES, as_sent
 
 from app.services import efrag_template as et
 from app.services import ixbrl
@@ -49,7 +49,7 @@ def converter(tmp_path, monkeypatch):
 
 
 def fill_in(client, auth, report_id, **extra):
-    b1 = {k.split(".", 1)[1]: v for k, v in VALUES.items() if k.startswith("B1.")} | extra
+    b1 = as_sent("B1") | extra
     assert client.put(f"/api/reports/{report_id}/disclosures/B1", json={"values": b1}, headers=auth).json()["errors"] == {}
 
 

@@ -1,0 +1,27 @@
+<fieldset class="table-field">
+  <legend>{{ f.label }}{% if f.key in c.required_keys %} <span class="required">*</span>{% endif %}</legend>
+  <div class="scroll"><table>
+    <thead><tr>{% if f.key == 'sites' %}<th>#</th>{% endif %}{% for col in f.columns %}<th scope="col">{{ col.label }}{% if col.unit %} <small>({{ col.unit }})</small>{% endif %}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for row in c.tables[f.key] %}{% set n = loop.index0 %}
+      <tr>{% if f.key == 'sites' %}<td class="row-number">{{ loop.index }}</td>{% endif %}
+      {% for col in f.columns %}{% set value = row.get(col.key, '') %}
+        <td>
+        {% if col.kind == 'choice' %}
+          <select name="{{ f.key }}.{{ n }}.{{ col.key }}" aria-label="{{ col.label }}">
+            <option value=""></option>
+            {% for choice in col.choices %}<option{% if value == choice %} selected{% endif %}>{{ choice }}</option>{% endfor %}
+          </select>
+        {% else %}
+          <input name="{{ f.key }}.{{ n }}.{{ col.key }}" value="{{ value }}" aria-label="{{ col.label }}" autocomplete="off" maxlength="4000"
+            {%- if col.kind == 'number' %} inputmode="decimal"{% elif col.kind == 'waste' %} list="list-waste" placeholder="e.g. 20 01 08"{% elif col.kind == 'country' %} list="list-countries"{% endif %}>
+          {% if col.kind == 'waste' and c.waste_name(value) %}<small>{{ c.waste_name(value) }}</small>{% endif %}
+        {% endif %}
+        </td>
+      {% endfor %}</tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <button type="button" class="secondary outline compact" data-add-row>Add a row</button>
+  {% if c.errors.get(f.key) %}<small class="error">{{ c.errors[f.key] }}</small>{% elif c.notes.get(f.key) %}<small class="note">{{ c.notes[f.key] }}</small>{% elif f.help %}<small>{{ f.help }}</small>{% endif %}
+</fieldset>

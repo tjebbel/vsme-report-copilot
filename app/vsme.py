@@ -1,8 +1,9 @@
 """The Basic Module of the EU Voluntary Standard (VSME), as the forms and checks of this app.
 
-A plain-language selection of the datapoints of disclosures B1 to B11, based on the VSME
-standard (Commission Recommendation (EU) 2025/1710) that Delegated Regulation (EU) 2026/1560
-turned into the Voluntary Standard. Check the official text before filing a report.
+A plain-language version of the datapoints of disclosures B1 to B11 in Annex I of Delegated Regulation (EU)
+2026/1560, which differs on several points from the VSME recommendation of 2025 it replaced: GHG intensity is
+no longer in B3, the turnover rate moved to C5, and training hours are not split by gender. Check the official
+text before filing a report.
 """
 from __future__ import annotations
 
@@ -13,12 +14,14 @@ from dataclasses import dataclass, field
 class Field:
     key: str
     label: str
-    kind: str = "number"  # number | text | bool | choice
+    kind: str = "number"  # number | text | bool | choice | table, and in a table also country | waste
     unit: str = ""
     required: bool = True
     min_employees: int = 0  # only required from this headcount
     choices: tuple[str, ...] = ()
     help: str = ""
+    maximum: float | None = None
+    columns: tuple[Field, ...] = ()  # of a table: one entry per row, stored as JSON
 
 
 @dataclass(frozen=True)
@@ -32,6 +35,15 @@ class Disclosure:
 # The wording of these choices is that of EFRAG's Digital Template, which only accepts its own lists.
 EMPLOYEE_COUNTING = ("At the end of the reporting period", "As an average across the reporting period")
 IDENTIFIERS = ("LEI", "EU ID", "DUNS", "PermID")
+TOPICS = (
+    "Climate change", "Pollution", "Water", "Biodiversity and ecosystems", "Circular economy and Resource Use",
+    "Own workforce and Workers in the value chain", "Affected communities", "Consumers and end-users", "Business conduct",
+)
+UNITS = {"tonnes": "metric tonnes (t)", "kg": "kilograms (kg)", "m3": "cubic meters (m3)"}  # shown -> in the template
+MAX_ROWS = 100  # the template's tables have room for a hundred
+
+# The standard marks B3, B6 and B7 as voluntary for companies with 10 employees or fewer.
+FROM_11 = 11
 
 BASIC_MODULE: tuple[Disclosure, ...] = (
     Disclosure("B1", "Basis for preparation", "Reporting option, scope of the report and the company profile.", (
@@ -44,7 +56,10 @@ BASIC_MODULE: tuple[Disclosure, ...] = (
         Field("employees", "Number of employees", unit="headcount"),
         Field("employee_counting", "How employees were counted", "choice", required=False, choices=EMPLOYEE_COUNTING),
         Field("country", "Country of main operations", "text"),
-        Field("sites", "Sites (address or geolocation)", "text", required=False),
+        Field("sites", "Sites you own, lease or manage", "table", required=False, columns=(
+            Field("address", "Street and number", "text"), Field("postal_code", "Postal code", "text"),
+            Field("city", "City", "text"), Field("country", "Country", "country"),
+        )),
         Field("certifications", "Sustainability certifications or labels", "text", required=False),
         Field("compliance_statement", "Statement of compliance", "text", required=False,
               help="In your own words: that the report follows the Voluntary Standard, and which module. Only the company can state this."),
@@ -54,57 +69,70 @@ BASIC_MODULE: tuple[Disclosure, ...] = (
     )),
     Disclosure("B2", "Practices, policies and future initiatives", "Measures for the transition to a more sustainable economy.", (
         Field("has_measures", "Has practices, policies or future initiatives", "bool"),
-        Field("measures", "Describe them per topic", "text", required=False),
+        Field("measures", "What you do, per topic", "table", required=False, columns=(
+            Field("topic", "Topic", "choice", choices=TOPICS), Field("description", "Practice, policy or initiative", "text"),
+        )),
         Field("policies_public", "Policies are publicly available", "bool", required=False),
         Field("targets", "Targets to monitor them", "text", required=False),
     )),
-    Disclosure("B3", "Energy and greenhouse gas emissions", "Energy use in MWh, Scope 1 and location-based Scope 2 emissions, GHG intensity.", (
-        Field("electricity_mwh", "Electricity consumption", unit="MWh"),
+    Disclosure("B3", "Energy and greenhouse gas emissions", "Energy use in MWh, Scope 1 and location-based Scope 2 emissions. Voluntary up to 10 employees.", (
+        Field("electricity_mwh", "Electricity consumption", unit="MWh", min_employees=FROM_11),
         Field("electricity_renewable_mwh", "of which renewable", unit="MWh", required=False),
-        Field("fuels_mwh", "Fuel consumption", unit="MWh", help="Gas, diesel, petrol and heat, converted to MWh."),
+        Field("fuels_mwh", "Fuel consumption", unit="MWh", min_employees=FROM_11, help="Gas, diesel, petrol and heat, converted to MWh."),
         Field("fuels_renewable_mwh", "of which renewable", unit="MWh", required=False),
-        Field("scope1_tco2e", "Scope 1 emissions", unit="tCO2e"),
-        Field("scope2_location_tco2e", "Scope 2 emissions (location-based)", unit="tCO2e"),
+        Field("scope1_tco2e", "Scope 1 emissions", unit="tCO2e", min_employees=FROM_11),
+        Field("scope2_location_tco2e", "Scope 2 emissions (location-based)", unit="tCO2e", min_employees=FROM_11),
     )),
     Disclosure("B4", "Pollution of air, water and soil", "Only when the company already reports pollutants by law or under an environmental management system.", (
         Field("pollution_reporting_required", "Already reports pollutant emissions by law or under an EMS", "bool"),
         Field("pollutants", "Pollutants and amounts (or a link to the public report)", "text", required=False),
     )),
     Disclosure("B5", "Biodiversity", "Sites in or near biodiversity-sensitive areas.", (
-        Field("sensitive_sites", "Sites in or near biodiversity-sensitive areas", unit="sites"),
-        Field("sensitive_area_ha", "Area of those sites", unit="ha", required=False),
+        Field("has_sensitive_sites", "Has sites in or near a biodiversity-sensitive area, such as Natura 2000", "bool"),
+        Field("nature_sites", "Those sites", "table", required=False, columns=(
+            Field("site", "Site (its row number in B1)"), Field("area", "Name of the area", "text"),
+            Field("location", "Where", "choice", choices=("In the area", "Near the area")),
+        )),
     )),
-    Disclosure("B6", "Water", "Water withdrawal, and consumption for water-intensive processes.", (
-        Field("water_withdrawal_m3", "Total water withdrawal", unit="m3"),
-        Field("water_consumption_stress_m3", "Water consumed at sites in areas with water stress", unit="m3", required=False,
-              help="The delegated act asks for consumption here; the 2025 recommendation asked for withdrawal."),
-        Field("water_consumption_m3", "Water consumption", unit="m3", required=False, help="Only with significant water-consuming processes."),
+    Disclosure("B6", "Water", "Water withdrawal, and consumption for water-intensive processes. Voluntary up to 10 employees.", (
+        Field("water_withdrawal_m3", "Total water withdrawal", unit="m3", min_employees=FROM_11),
+        Field("water_intensive", "Has production processes that consume a significant amount of water", "bool", min_employees=FROM_11),
+        Field("water_consumption_m3", "Water consumption", unit="m3", required=False, help="Only with such processes: withdrawal minus what the processes discharge."),
+        Field("water_consumption_stress_m3", "of which at sites in areas with water stress", unit="m3", required=False, help="Only with such processes. Enter 0 if there are no such sites."),
     )),
-    Disclosure("B7", "Resource use, circular economy and waste", "Circular practices and waste by type.", (
-        Field("circular_practices", "Circular economy principles applied", "text", required=False),
-        Field("waste_hazardous_t", "Hazardous waste", unit="tonnes"),
-        Field("waste_non_hazardous_t", "Non-hazardous waste", unit="tonnes"),
-        Field("waste_recycled_t", "Waste sent to recycling or reuse", unit="tonnes", required=False),
+    Disclosure("B7", "Resource use, circular economy and waste", "Circular practices, and waste by type. Voluntary up to 10 employees.", (
+        Field("circular_practices", "Circular economy principles applied", "text", min_employees=FROM_11, help="Write 'none' if you apply none."),
+        Field("waste", "Waste in the year, by type", "table", min_employees=FROM_11,
+              help="The codes of the European List of Waste are on the invoices or annual statement of your waste collector.", columns=(
+            Field("type", "Waste code", "waste"), Field("amount", "Amount"), Field("unit", "Unit", "choice", choices=tuple(UNITS)),
+            Field("recycled_pct", "Recycled", unit="%", maximum=100), Field("reuse_pct", "Prepared for reuse", unit="%", maximum=100),
+        )),
+        Field("materials", "Main materials used", "table", required=False, help="Only in a sector with significant material flows, such as manufacturing, construction or packaging.", columns=(
+            Field("name", "Material", "text"), Field("amount", "Amount"), Field("unit", "Unit", "choice", choices=tuple(UNITS)),
+        )),
     )),
-    Disclosure("B8", "Workforce: general characteristics", "Employees by contract type and gender; turnover rate from 50 employees.", (
+    Disclosure("B8", "Workforce: general characteristics", "Employees by contract type, gender and country.", (
         Field("employees_permanent", "Employees on permanent contracts", unit="headcount"),
         Field("employees_temporary", "Employees on temporary contracts", unit="headcount"),
         Field("employees_female", "Female employees", unit="headcount"),
         Field("employees_male", "Male employees", unit="headcount"),
         Field("employees_other", "Other or not reported", unit="headcount", required=False),
-        Field("turnover_rate_pct", "Employee turnover rate", unit="%", min_employees=50),
+        Field("by_country", "Employees by country of their contract", "table", required=False, help="Only with contracts in more than one country.", columns=(
+            Field("country", "Country", "country"), Field("employees", "Employees"),
+        )),
     )),
     Disclosure("B9", "Workforce: health and safety", "Recordable work-related accidents and fatalities.", (
-        Field("recordable_accidents", "Recordable work-related accidents", unit="accidents"),
-        Field("accident_rate", "Rate of recordable work-related accidents", required=False, help="As defined in the standard."),
-        Field("fatalities", "Fatalities from work-related injuries and ill health", unit="people"),
+        Field("recordable_accidents", "Recordable work-related accidents", unit="accidents", help="With death or more than three days of absence as a result."),
+        Field("accident_rate_basis", "Accident rate per 100 or per 500 full-time workers", "choice", required=False, choices=("100", "500"), help="Needed when there were accidents. The app calculates the rate."),
+        Field("fatalities", "Fatalities from recordable accidents and work-related ill health", unit="people"),
     )),
-    Disclosure("B10", "Workforce: remuneration, collective bargaining and training", "Minimum wage, pay gap, collective agreements and training hours.", (
+    Disclosure("B10", "Workforce: remuneration, collective bargaining and training", "Minimum wage, collective agreements and training hours; the pay gap only if the law already asks for it.", (
         Field("minimum_wage_met", "All employees paid at or above the applicable minimum wage", "bool"),
-        Field("gender_pay_gap_pct", "Gender pay gap", unit="%", min_employees=150, help="Smaller companies may leave this out; check the threshold in the delegated act."),
-        Field("collective_bargaining_pct", "Employees covered by collective agreements", unit="%"),
-        Field("training_hours_female", "Average training hours, women", unit="hours per employee"),
-        Field("training_hours_male", "Average training hours, men", unit="hours per employee"),
+        Field("pay_gap_required", "Already obliged by law to report the gender pay gap", "bool"),
+        Field("hourly_pay_male_eur", "Average gross hourly pay, men", unit="EUR", required=False, help="Only if you are obliged to report the gap. The app calculates it."),
+        Field("hourly_pay_female_eur", "Average gross hourly pay, women", unit="EUR", required=False),
+        Field("employees_covered", "Employees covered by collective agreements", unit="headcount"),
+        Field("training_hours", "Training hours in the year, all employees together", unit="hours"),
     )),
     Disclosure("B11", "Convictions and fines for corruption and bribery", "Only when there were convictions or fines in the period.", (
         Field("convictions", "Convictions", unit="convictions"),

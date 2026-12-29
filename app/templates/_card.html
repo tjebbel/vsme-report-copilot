@@ -26,6 +26,7 @@
     <form hx-post="/reports/{{ report.id }}/disclosures/{{ c.d.code }}" hx-target="#card-{{ c.d.code }}" hx-swap="outerHTML">
       {% for f in c.d.fields %}
         {% set value = c['values'][f.key] %}
+        {% if f.kind == 'table' %}{% include "_table.html" %}{% else %}
         <label>
           {{ f.label }}{% if f.unit %} <small>({{ f.unit }})</small>{% endif %}{% if f.key in c.required_keys %} <span class="required">*</span>{% endif %}
           {% if f.kind == 'bool' %}
@@ -46,6 +47,7 @@
           {% endif %}
           {% if c.errors.get(f.key) %}<small class="error">{{ c.errors[f.key] }}</small>{% elif c.notes.get(f.key) %}<small class="note">{{ c.notes[f.key] }}</small>{% elif f.help %}<small>{{ f.help }}</small>{% endif %}
         </label>
+        {% endif %}
       {% endfor %}
       <button type="submit" class="secondary compact">Save {{ c.d.code }}</button>
     </form>

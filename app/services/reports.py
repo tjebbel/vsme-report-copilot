@@ -15,8 +15,9 @@ from sqlalchemy.orm import Session
 
 from .. import emissions, vsme
 from ..models import Datapoint, Draft, Report
+from . import template_lists
 
-PROMPT_VERSION = "draft-v2"
+PROMPT_VERSION = "draft-v3"
 
 
 @dataclass
@@ -126,6 +127,12 @@ def read_value(field: vsme.Field, raw: object) -> tuple[str | None, str | None, 
             return (text, None, None) if text in field.choices else (None, f"{field.label}: choose one of {', '.join(field.choices)}", None)
         if field.kind == "text":
             return text[:4000], None, None
+        if field.kind == "country":
+            name = template_lists.country(text)
+            return (name, None, None) if name else (None, f"{field.label}: '{text[:40]}' is not in the list of countries", None)
+        if field.kind == "waste":
+            code = template_lists.waste(text)
+            return (code, None, None) if code else (None, f"{field.label}: '{text[:40]}' is not a six-digit code in the European List of Waste", None)
         if re.match(r"[-−–]\s*[\d.,]", text):
             return None, f"{field.label}: cannot be negative", None
         try:
@@ -136,11 +143,116 @@ def read_value(field: vsme.Field, raw: object) -> tuple[str | None, str | None, 
         return None, f"{field.label}: this number is too large", None
     if number < 0:
         return None, f"{field.label}: cannot be negative", None
+    if field.maximum is not None and number > field.maximum:
+        return None, f"{field.label}: cannot be more than {format_number(field.maximum)}", None
     return plain_number(number), None, note
+
+
+# ----------------------------------------------------------------------------- tables
+
+Row = dict[str, str]
+
+
+def rows(report_values: Mapping[str, str], key: str) -> list[Row]:
+    """The rows of a table field. Text from before the field became a table comes back as one row."""
+    stored = report_values.get(key, "")
+    if not stored:
+        return []
+    try:
+        table = json.loads(stored)
+    except ValueError:
+        table = None
+    if isinstance(table, list):
+        return [row for row in table if isinstance(row, dict)]
+    code, _, name = key.partition(".")
+    field = next(f for f in vsme.get(code).fields if f.key == name)
+    column = next((c.key for c in field.columns if c.kind == "text"), None)
+    return [{column: stored}] if column else []
+
+
+def typed_rows(field: vsme.Field, form: Mapping[str, object]) -> list[dict[str, object]]:
+    """The rows of a table as they were sent: a list from the API, or 'waste.0.amount' fields from the form."""
+    sent = form.get(field.key)
+    if isinstance(sent, list):
+        return [row if isinstance(row, dict) else {} for row in sent]
+    found: dict[int, dict[str, object]] = {}
+    columns = {c.key for c in field.columns}
+    for name, value in form.items():
+        match = re.fullmatch(rf"{re.escape(field.key)}\.(\d{{1,4}})\.(\w+)", name)
+        if match and match.group(2) in columns:
+            found.setdefault(int(match.group(1)), {})[match.group(2)] = value
+    return [found[n] for n in sorted(found) if not all(_is_blank(v) for v in found[n].values())]
+
+
+def _is_blank(value: object) -> bool:
+    return value is None or (isinstance(value, str) and not value.strip())
+
+
+def read_rows(field: vsme.Field, sent: list[dict[str, object]], stored: list[Row]) -> tuple[list[Row], str | None, str | None]:
+    """Validate a table. Returns (rows, error, note); empty rows are dropped."""
+    result, errors, notes = [], [], []
+    for n, raw in enumerate((r for r in sent if not all(_is_blank(v) for v in r.values())), start=1):
+        row: Row = {}
+        for column in field.columns:
+            typed = raw.get(column.key)
+            if isinstance(typed, str) and typed.strip() and typed.strip() in {r.get(column.key) for r in stored}:
+                row[column.key] = typed.strip()  # as the form showed it: 12.375 must not come back as 12375
+                continue
+            value, error, note = read_value(column, typed)
+            if error:
+                errors.append(f"Row {n}, {error}")
+            elif value is not None:
+                row[column.key] = value
+            elif column.required:
+                errors.append(f"Row {n}, {column.label}: fill this in")
+            if note:
+                notes.append(f"Row {n}, {column.label}: {note}")
+        result.append(row)
+    if len(result) > vsme.MAX_ROWS:
+        errors.append(f"{field.label}: at most {vsme.MAX_ROWS} rows")
+    if not errors:
+        errors += TABLE_CHECKS.get(field.key, lambda _: [])(result)
+    return result, "; ".join(errors[:5]) or None, "; ".join(notes[:5]) or None
+
+
+def _check_waste(table: list[Row]) -> list[str]:
+    errors = [f"Row {n}: recycled and prepared for reuse add up to more than 100%" for n, r in enumerate(table, start=1) if float(r["recycled_pct"]) + float(r["reuse_pct"]) > 100]
+    codes = [r["type"] for r in table]
+    return errors + [f"Waste code {code} occurs twice; add the amounts up in one row" for code in sorted({c for c in codes if codes.count(c) > 1})]
+
+
+def _check_countries(table: list[Row]) -> list[str]:
+    names = [r["country"] for r in table]
+    return [f"{name} occurs twice; use one row per country" for name in sorted({c for c in names if names.count(c) > 1})]
+
+
+TABLE_CHECKS = {"waste": _check_waste, "by_country": _check_countries}
+
+
+def row_text(field: vsme.Field, row: Row) -> str:
+    """One row as text for a draft, an export or a reader: 'Waste code: 20 01 08 (Biodegradable ...); Amount: 14 tonnes; ...'."""
+    parts = []
+    for column in field.columns:
+        value = row.get(column.key)
+        if value is None or column.key == "unit":
+            continue
+        if column.kind == "number":
+            value = with_unit(format_number(float(value)), column.unit or (row.get("unit", "") if column.key == "amount" else ""))
+        elif column.kind == "waste":
+            value = f"{value} ({template_lists.waste_name(value)}, {'hazardous' if template_lists.wastes()[value][1] else 'non-hazardous'})"
+        parts.append(f"{column.label}: {value}")
+    return "; ".join(parts)
 
 
 def values(report: Report) -> dict[str, str]:
     return {dp.key: dp.value for dp in report.datapoints}
+
+
+def data(report: Report) -> dict[str, object]:
+    """The datapoints for a machine to read: tables as lists instead of the text they are stored as."""
+    v = values(report)
+    tables = {f"{d.code}.{f.key}" for d in vsme.BASIC_MODULE for f in d.fields if f.kind == "table"}
+    return {key: rows(v, key) if key in tables else value for key, value in v.items()}
 
 
 def number(report_values: dict[str, str], key: str) -> float | None:
@@ -164,9 +276,15 @@ def save_disclosure(session: Session, report: Report, code: str, form: Mapping[s
     for field in disclosure.fields:
         key = f"{disclosure.code}.{field.key}"
         raw = form.get(field.key)
-        if key in existing and isinstance(raw, str) and raw.strip() == existing[key].value:
+        if field.kind == "table" and not isinstance(raw, list) and not _is_blank(raw):
+            value, error, note = None, f"{field.label}: send a list with one object per row", None
+        elif field.kind == "table":
+            table, error, note = read_rows(field, typed_rows(field, form), rows({key: existing[key].value} if key in existing else {}, key))
+            value = json.dumps(table, ensure_ascii=False) if table else None
+        elif key in existing and isinstance(raw, str) and raw.strip() == existing[key].value:
             continue  # untouched: a stored 12.375 must not come back as 12375 on the next save
-        value, error, note = read_value(field, raw)
+        else:
+            value, error, note = read_value(field, raw)
         if error:
             saved.errors[field.key] = error
             continue
@@ -188,12 +306,14 @@ def save_disclosure(session: Session, report: Report, code: str, form: Mapping[s
 # ----------------------------------------------------------------------------- analysis
 
 
-def headcount(report_values: dict[str, str]) -> int:
-    return int(number(report_values, "B1.employees") or 0)
+def headcount(report_values: dict[str, str]) -> int | None:
+    employees = number(report_values, "B1.employees")
+    return None if employees is None else int(employees)
 
 
-def required_fields(disclosure: vsme.Disclosure, employees: int) -> list[vsme.Field]:
-    return [f for f in disclosure.fields if f.required and employees >= f.min_employees]
+def required_fields(disclosure: vsme.Disclosure, employees: int | None) -> list[vsme.Field]:
+    """Some datapoints are voluntary for very small companies. As long as the headcount is unknown, all count."""
+    return [f for f in disclosure.fields if f.required and (employees is None or employees >= f.min_employees)]
 
 
 def missing(report_values: dict[str, str], disclosure: vsme.Disclosure) -> list[vsme.Field]:
@@ -220,33 +340,71 @@ def overall_completeness(report: Report) -> int:
 
 
 def derived_metrics(report: Report) -> dict[str, Metric]:
-    v = values(report)
-    metrics: dict[str, Metric] = {}
+    return metrics(values(report))
+
+
+def metrics(v: dict[str, str]) -> dict[str, Metric]:
+    result: dict[str, Metric] = {}
     electricity, fuels = number(v, "B3.electricity_mwh"), number(v, "B3.fuels_mwh")
     if electricity is not None and fuels is not None:
         total = electricity + fuels
-        metrics["energy_total"] = Metric("Total energy consumption", total, "MWh")
+        result["energy_total"] = Metric("Total energy consumption", total, "MWh")
         renewable = (number(v, "B3.electricity_renewable_mwh") or 0) + (number(v, "B3.fuels_renewable_mwh") or 0)
         if total and ("B3.electricity_renewable_mwh" in v or "B3.fuels_renewable_mwh" in v):
-            metrics["energy_renewable"] = Metric("Renewable energy", renewable, "MWh")
-            metrics["renewable_share"] = Metric("Renewable share of energy", round(100 * renewable / total, 1), "%")
+            result["energy_renewable"] = Metric("Renewable energy", renewable, "MWh")
+            result["renewable_share"] = Metric("Renewable share of energy", round(100 * renewable / total, 1), "%")
     scope1, scope2 = number(v, "B3.scope1_tco2e"), number(v, "B3.scope2_location_tco2e")
     if scope1 is not None and scope2 is not None:
         gross = scope1 + scope2
-        metrics["ghg_total"] = Metric("Gross Scope 1 and 2 emissions", gross, "tCO2e")
+        result["ghg_total"] = Metric("Gross Scope 1 and 2 emissions", gross, "tCO2e")
         turnover = number(v, "B1.turnover_eur")
         if turnover:
-            metrics["ghg_intensity"] = Metric("GHG intensity", round(gross / (turnover / 1_000_000), 2), "tCO2e per million EUR turnover")
+            result["ghg_intensity"] = Metric("GHG intensity (extra: the standard does not ask for it)", round(gross / (turnover / 1_000_000), 2), "tCO2e per million EUR turnover")
     female, male = number(v, "B8.employees_female"), number(v, "B8.employees_male")
     if female is not None and male is not None:
         people = female + male + (number(v, "B8.employees_other") or 0)
-        metrics["workforce_total"] = Metric("Employees counted in B8", people, "headcount")
+        result["workforce_total"] = Metric("Employees counted in B8", people, "headcount")
         if people:
-            metrics["female_share"] = Metric("Share of women in the workforce", round(100 * female / people, 1), "%")
+            result["female_share"] = Metric("Share of women in the workforce", round(100 * female / people, 1), "%")
+    result |= _waste_metrics(rows(v, "B7.waste"))
+    employees, accidents, basis = number(v, "B1.employees"), number(v, "B9.recordable_accidents"), number(v, "B9.accident_rate_basis")
+    if employees and accidents is not None and basis:  # the template's formula: its hours per full-time worker cancel out
+        result["accident_rate"] = Metric(f"Rate of recordable accidents per {basis:.0f} full-time workers", round(accidents / employees * basis, 2), "")
+    male_pay, female_pay = number(v, "B10.hourly_pay_male_eur"), number(v, "B10.hourly_pay_female_eur")
+    if male_pay and female_pay is not None:
+        result["pay_gap"] = Metric("Gender pay gap (men minus women, as a share of men's pay)", round(100 * (male_pay - female_pay) / male_pay, 1), "%")
+    covered, hours = number(v, "B10.employees_covered"), number(v, "B10.training_hours")
+    if employees and covered is not None:
+        result["coverage"] = Metric("Employees covered by collective agreements", round(100 * covered / employees, 1), "%")
+    if employees and hours is not None:
+        result["training"] = Metric("Average training hours", round(hours / employees, 1), "hours per employee")
+    return result
+
+
+def _waste_metrics(table: list[Row]) -> dict[str, Metric]:
+    """Totals by weight, as the standard asks. Waste measured in m3 is not converted: that needs its density."""
+    tonnes = {"tonnes": 1.0, "kg": 0.001}
+    weighed = [(float(r["amount"]) * tonnes[r["unit"]], template_lists.wastes()[r["type"]][1], (float(r["recycled_pct"]) + float(r["reuse_pct"])) / 100)
+               for r in table if r["unit"] in tonnes]
+    if not weighed:
+        return {}
+    hazardous, total = sum(t for t, danger, _ in weighed if danger), sum(t for t, _, _ in weighed)
+    metrics = {
+        "waste_hazardous": Metric("Hazardous waste", round(hazardous, 3), "tonnes"),
+        "waste_non_hazardous": Metric("Non-hazardous waste", round(total - hazardous, 3), "tonnes"),
+    }
+    if total:
+        metrics["waste_diverted"] = Metric("Waste recycled or prepared for reuse", round(100 * sum(t * share for t, _, share in weighed) / total, 1), "%")
     return metrics
 
 
-METRICS_BY_DISCLOSURE = {"B3": ("energy_total", "energy_renewable", "renewable_share", "ghg_total", "ghg_intensity"), "B8": ("workforce_total", "female_share")}
+METRICS_BY_DISCLOSURE = {
+    "B3": ("energy_total", "energy_renewable", "renewable_share", "ghg_total", "ghg_intensity"),
+    "B7": ("waste_hazardous", "waste_non_hazardous", "waste_diverted"),
+    "B8": ("workforce_total", "female_share"),
+    "B9": ("accident_rate",),
+    "B10": ("pay_gap", "coverage", "training"),
+}
 
 # Values from B1 that a section needs as context, e.g. turnover behind the GHG intensity.
 CONTEXT_FROM_B1 = {"B3": ("turnover_eur",), "B8": ("employees",), "B9": ("employees",), "B10": ("employees",)}
@@ -274,10 +432,43 @@ def rule_checks(report: Report) -> list[str]:
     issues += unit_checks(v)
     if v.get("B1.identifier_scheme") == "LEI" and "B1.identifier" in v and not valid_lei(v["B1.identifier"]):
         issues.append("B1: the LEI is not valid. It has 20 characters, and its last two check the rest; compare it with your registration.")
-    for key, label in (("B8.turnover_rate_pct", "Employee turnover rate"), ("B10.collective_bargaining_pct", "Collective bargaining coverage")):
-        value = number(v, key)
-        if value is not None and value > 100:
-            issues.append(f"{key.split('.')[0]}: {label} is above 100%.")
+    issues += _workforce_checks(v, employees)
+    issues += _water_checks(v)
+    sites = len(rows(v, "B1.sites"))
+    for row in rows(v, "B5.nature_sites"):
+        if not 1 <= float(row["site"]) <= sites or not float(row["site"]).is_integer():
+            issues.append(f"B5: site {format_number(float(row['site']))} is not a row in the list of sites in B1, which has {sites}.")
+    if v.get("B5.has_sensitive_sites") == "yes" and not rows(v, "B5.nature_sites"):
+        issues.append("B5: name the sites in or near a biodiversity-sensitive area, and that area.")
+    if v.get("B2.has_measures") == "yes" and not rows(v, "B2.measures"):
+        issues.append("B2: choose the topics your practices, policies or initiatives are about.")
+    return issues
+
+
+def _workforce_checks(v: dict[str, str], employees: float | None) -> list[str]:
+    issues = []
+    covered = number(v, "B10.employees_covered")
+    if employees is not None and covered is not None and covered > employees:
+        issues.append(f"B10: more employees under a collective agreement ({format_number(covered)}) than the headcount in B1 ({format_number(employees)}).")
+    abroad = rows(v, "B8.by_country")
+    if employees is not None and abroad and (total := sum(float(r["employees"]) for r in abroad)) != employees:
+        issues.append(f"B8: employees by country ({format_number(total)}) differs from the headcount in B1 ({format_number(employees)}).")
+    if number(v, "B9.recordable_accidents") and "B9.accident_rate_basis" not in v:
+        issues.append("B9: choose whether to report the accident rate per 100 or per 500 full-time workers.")
+    if v.get("B10.pay_gap_required") == "yes" and not {"B10.hourly_pay_male_eur", "B10.hourly_pay_female_eur"} <= v.keys():
+        issues.append("B10: you are obliged to report the gender pay gap; enter the average hourly pay of men and women.")
+    return issues
+
+
+def _water_checks(v: dict[str, str]) -> list[str]:
+    withdrawal, consumption, stress = (number(v, f"B6.{k}") for k in ("water_withdrawal_m3", "water_consumption_m3", "water_consumption_stress_m3"))
+    issues = []
+    if withdrawal is not None and consumption is not None and consumption > withdrawal:
+        issues.append(f"B6: water consumption ({format_number(consumption)} m3) is more than withdrawal ({format_number(withdrawal)} m3).")
+    if consumption is not None and stress is not None and stress > consumption:
+        issues.append(f"B6: consumption at sites with water stress ({format_number(stress)} m3) is more than total consumption ({format_number(consumption)} m3).")
+    if v.get("B6.water_intensive") == "yes" and consumption is None:
+        issues.append("B6: enter the water consumption of your water-intensive processes.")
     return issues
 
 
@@ -332,6 +523,9 @@ def disclosure_inputs(report: Report, code: str) -> tuple[list[str], list[str], 
         key = f"{disclosure.code}.{field.key}"
         if key in v:
             value = v[key]
+            if field.kind == "table":
+                lines += [f"{field.label}, row {n}: {row_text(field, row)}" for n, row in enumerate(rows(v, key), start=1)]
+                continue
             if field.kind == "number":
                 value = format_number(float(value))
             lines.append(f"{field.label}: {with_unit(value, field.unit)}")
