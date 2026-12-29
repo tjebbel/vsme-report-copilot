@@ -52,3 +52,10 @@ details.efrag ul { margin-bottom: 0; }
 details.calculator { background: #f7f9f8; padding: 0.6rem 0.9rem; border-radius: 0.4rem; }
 details.calculator input { margin-bottom: 0.4rem; }
 #calculator-result { overflow-x: auto; margin-top: 0.75rem; }
+.note { color: #7a5600; }
+details.danger { margin: 1rem 0 0; }
+details.danger summary { font-size: 0.875rem; color: #6b6b6b; }
+
+/* HTMX's own indicator rules, here because the Content-Security-Policy forbids inline styles. */
+.htmx-indicator { opacity: 0; transition: opacity 200ms ease-in; }
+.htmx-request .htmx-indicator, .htmx-request.htmx-indicator { opacity: 1; }

@@ -1,3 +1,31 @@
+// The page has no inline scripts, so that the Content-Security-Policy can forbid them.
+document.addEventListener("click", (event) => {
+  const draft = event.target.closest("[data-draft]");
+  if (draft) streamDraft(draft);
+  const totals = event.target.closest("[data-use-calculated]");
+  if (totals) useCalculated(totals);
+});
+document.addEventListener("change", (event) => {
+  if (event.target.matches("[data-submit-on-change]")) event.target.form.submit();
+});
+
+// A failed HTMX request changes nothing on the page; say why.
+function showRequestError(text) {
+  const box = document.getElementById("request-error");
+  box.textContent = text;
+  box.hidden = !text;
+  if (text) box.scrollIntoView({ block: "center" });
+}
+document.addEventListener("htmx:beforeRequest", () => showRequestError(""));
+document.addEventListener("htmx:sendError", () => showRequestError("No connection to the server. Your last change was not saved."));
+document.addEventListener("htmx:responseError", (event) => {
+  let detail = "";
+  try {
+    detail = JSON.parse(event.detail.xhr.responseText).detail;
+  } catch { /* not JSON */ }
+  showRequestError(typeof detail === "string" && detail ? detail : "Something went wrong. Your last change was not saved.");
+});
+
 // Streams a disclosure draft from the API (server-sent events over a POST request).
 async function streamDraft(button) {
   const target = document.getElementById(button.dataset.target);
@@ -6,6 +34,7 @@ async function streamDraft(button) {
   button.setAttribute("aria-busy", "true");
   target.textContent = "";
   meta.textContent = "";
+  meta.classList.remove("error");
   target.classList.add("streaming");
   try {
     const response = await fetch(button.dataset.url, { method: "POST", headers: { Accept: "text/event-stream" } });

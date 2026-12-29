@@ -9,9 +9,12 @@ from collections.abc import Callable
 from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from sqlalchemy import text
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .config import settings
 from .db import Database
@@ -36,6 +39,14 @@ def create_app(database_url: str | None = None, llm_factory: Callable[[], LLM] |
     app.state.limiter = make_limiter()
     app.state.templates = Jinja2Templates(directory=str(HERE / "templates"))
 
+    def failure(request: Request, status: int, detail: object, headers: dict | None = None) -> Response:
+        """JSON for the API and for HTMX (app.js shows the detail), a readable page for everyone else."""
+        if request.url.path.startswith("/api/") or request.headers.get("hx-request") or "text/html" not in request.headers.get("accept", ""):
+            return JSONResponse({"detail": detail}, status_code=status, headers=headers)
+        text_detail = detail if isinstance(detail, str) else "Check the form and try again."
+        context = {"user": None, "plan_name": "", "status": status, "detail": text_detail}
+        return app.state.templates.TemplateResponse(request, "error.html", context, status_code=status, headers=headers)
+
     app.add_middleware(RequestContext)
     app.mount("/static", StaticFiles(directory=str(HERE / "static")), name="static")
 
@@ -47,22 +58,35 @@ def create_app(database_url: str | None = None, llm_factory: Callable[[], LLM] |
 
     @app.exception_handler(NotAuthenticated)
     async def to_login(request: Request, exc: NotAuthenticated):
+        if request.headers.get("hx-request"):  # HTMX would paste the login page into the card
+            return JSONResponse({"detail": "Your session has ended. Log in again."}, status_code=401, headers={"HX-Redirect": "/login"})
         return RedirectResponse("/login", status_code=303)
+
+    @app.exception_handler(StarletteHTTPException)
+    async def http_error(request: Request, exc: StarletteHTTPException):
+        return failure(request, exc.status_code, exc.detail, getattr(exc, "headers", None))
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid(request: Request, exc: RequestValidationError):
+        problems = [{"loc": list(e["loc"]), "msg": e["msg"], "type": e["type"]} for e in exc.errors()]  # not the input: it can hold a password
+        return failure(request, 422, problems)
+
+    @app.exception_handler(Exception)
+    async def crash(request: Request, exc: Exception):
+        return failure(request, 500, "Something went wrong on our side. Please try again.")
 
     @app.exception_handler(QuotaExceeded)
     async def quota(request: Request, exc: QuotaExceeded):
-        return JSONResponse({"detail": str(exc)}, status_code=402)
+        return failure(request, 402, str(exc))
 
     @app.exception_handler(RateLimited)
     async def rate_limited(request: Request, exc: RateLimited):
-        return JSONResponse(
-            {"detail": f"Too many requests. Try again in {exc.retry_after} seconds."},
-            status_code=429,
-            headers={"Retry-After": str(exc.retry_after)},
-        )
+        return failure(request, 429, f"Too many requests. Try again in {exc.retry_after} seconds.", {"Retry-After": str(exc.retry_after)})
 
     @app.get("/healthz", include_in_schema=False)
     def health():
+        with app.state.db.engine.connect() as connection:  # the app is only healthy when it can reach its data
+            connection.execute(text("SELECT 1"))
         return {"status": "ok"}
 
     return app

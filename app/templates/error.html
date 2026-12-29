@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}{{ status }} · VSME Report Copilot{% endblock %}
+{% block content %}
+<article class="narrow">
+  <h2>{{ "Page not found" if status == 404 else "That did not work" }}</h2>
+  <p>{{ detail }}</p>
+  <p><a href="/dashboard" role="button">Back to your dashboard</a></p>
+</article>
+{% endblock %}

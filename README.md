@@ -9,8 +9,8 @@
 Banks, investors and large customers ask SMEs for sustainability data, and since 2026 the EU Voluntary Standard (Delegated Regulation (EU) 2026/1560, formerly VSME) is the format those requests are meant to stay within. This app takes a company through the Basic Module, disclosures B1 to B11:
 
 1. **Sign up** and add the company.
-2. **Enter the data** in eleven short forms. Dutch number formats such as `2.400.000` and `420,5` are understood. For B3, a **calculator** turns kWh, m³, litres and GJ from the energy bills into MWh and Scope 1 and 2 emissions, showing the factor behind each line.
-3. **See what is missing and what does not add up**: completeness per disclosure, consistency checks, and derived values such as GHG intensity and the renewable share, calculated in code rather than by the model.
+2. **Enter the data** in eleven short forms. Dutch and English notation are both understood, `2.400.000` and `420,5` as well as `420.5`. A number that could mean two things a factor of a thousand apart, such as `180,000`, is refused with both readings. For B3, a **calculator** turns kWh, m³, litres and GJ from the energy bills into MWh and Scope 1 and 2 emissions, showing the factor behind each line.
+3. **See what is missing and what does not add up**: completeness per disclosure, consistency checks, likely unit mistakes (kWh entered as MWh, kilograms as tonnes), and derived values such as GHG intensity and the renewable share, calculated in code rather than by the model.
 4. **Draft each section with AI**, in English or Dutch, streamed word by word. The model only sees that company's data, and any number in the draft that is not in the data is flagged.
 5. **Check the data with an AI review agent** that reads the disclosures through tools, recalculates sums and flags problems.
 6. **Export** to **EFRAG's official VS Digital Template**, ready for EFRAG's free converter to Inline XBRL, or as Markdown.
@@ -47,7 +47,8 @@ flowchart TD
 
 | Box in the diagram | Where it lives | What it does |
 |---|---|---|
-| API gateway | [`app/gateway.py`](app/gateway.py) | Argon2 password hashing, JWT in an httpOnly cookie or a bearer header, per-user rate limits (Redis when configured), request ids and timing logs |
+| API gateway | [`app/gateway.py`](app/gateway.py) | Argon2 password hashing, JWT in an httpOnly cookie or a bearer header, rate limits per user, per IP address and per account (Redis when configured), refusal of cross-site posts, security headers, request ids and timing logs |
+| Accounts | [`app/services/accounts.py`](app/services/accounts.py) | Sign-up, login, password change, a JSON copy of all stored data, account deletion |
 | Business logic API | [`app/services/reports.py`](app/services/reports.py), [`app/vsme.py`](app/vsme.py) | The B1 to B11 datapoint model, validation, completeness with size-dependent requirements, derived metrics, consistency checks, export |
 | AI agent service | [`app/services/ai.py`](app/services/ai.py) | Streamed drafting from the data only, a number check on every draft, and a review agent with `get_disclosure`, `calculate` and `flag_issue` tools |
 | Billing service | [`app/services/billing.py`](app/services/billing.py), [`app/services/payments.py`](app/services/payments.py) | Free and Pro plans, monthly usage per user, 402 when a limit is reached; Stripe Checkout, customer portal and signed webhooks |
@@ -63,10 +64,13 @@ The JSON API is documented at `/docs` (OpenAPI).
 
 * **The model writes, the code calculates.** Totals, shares and GHG intensity come from Python; the prompt hands them to the model as given values. A number check compares every figure in the draft with the data and flags the rest.
 * **Pay only for new work.** A draft is keyed by a hash of its inputs, model and prompt version. Unchanged data replays the stored draft without an LLM call or a credit.
-* **Fair metering.** Usage is reserved before the AI call, so parallel requests cannot overrun a plan, and refunded when the call fails. This is the credit-reservation pattern Stripe recommends for AI products.
+* **Fair metering.** Usage is reserved before the AI call and refunded when the call fails, the credit-reservation pattern Stripe recommends for AI products. Counting and reserving happen under a lock on the user's row, so parallel requests cannot overrun a plan; a test sends twelve at once.
+* **A misread number is a wrong report.** `0.125` typed as 125, or a stored `12.375` that comes back as 12375 on the next save, is an error no language model check would find. So the parser refuses what it cannot be sure of, the form shows how it read `1.250`, and saving an unchanged form changes nothing.
 * **Only Stripe can upgrade a plan.** The plan changes when a signed webhook arrives (HMAC-SHA256, five-minute tolerance), never on the redirect back from Checkout, and each event is applied once because Stripe retries. Without Stripe keys the app runs in demo mode.
 * **Cost is a first-class metric.** Every usage event stores input and output tokens and their cost at your configured prices, and every LLM call is a `gen_ai` span that any OpenTelemetry backend can show. The billing page shows the month's AI spend.
-* **Private by default.** Someone else's report returns 404, not 403, so ids cannot be probed. API keys and the session secret live in `.env`.
+* **Private by default.** Someone else's report returns 404, not 403, so ids cannot be probed. API keys and the session secret live in `.env`. Users can download everything stored about them and delete reports, companies or the whole account.
+* **Sessions end when they should.** A token carries a mark of the password it was issued under, so a password change logs out every other device and a deleted account's token opens nothing, without a session table.
+* **Hardened pages.** Posts that another website triggers are refused by their `Sec-Fetch-Site` or `Origin` header, the Content-Security-Policy allows no inline scripts, login guesses are limited per address and per account, and an unknown email takes as long to refuse as a wrong password. Errors from the model provider go to the log, not to the page.
 * **Streaming that survives proxies.** Drafts are server-sent events over `fetch` and `POST` (a credit-spending action should not be a `GET`), with `X-Accel-Buffering: no` for nginx.
 * **One language, few moving parts.** Python on the server, HTMX for interactivity, no build step. CSS and JavaScript libraries are bundled, so pages work without third-party CDNs.
 
@@ -136,22 +140,23 @@ TEST_DATABASE_URL=postgresql+psycopg://user@host/db pytest  # the same suite on 
 ruff check .
 ```
 
-37 tests, without an API key: a scripted stand-in for the LLM drives streaming, the cache, the number check, quotas, rate limits, refunds on failure, the review agent's tool loop, Dutch drafts and the HTMX pages. Stripe webhooks are tested with signed, tampered, replayed and duplicate events. The EFRAG export is checked for structure (formulas, dropdowns and named ranges untouched) and, where LibreOffice is installed, for the template's own calculations. CI runs the suite on Python 3.12 and 3.13, against PostgreSQL 16, and the LibreOffice check.
+96 tests, without an API key: a scripted stand-in for the LLM drives streaming, the cache, the number check, quotas under parallel requests, rate limits, refunds on failure, the review agent's tool loop, Dutch drafts and the HTMX pages. [`tests/test_security.py`](tests/test_security.py) covers password guessing, session ends, cross-site posts, headers and odd input, and [`tests/test_numbers_and_units.py`](tests/test_numbers_and_units.py) the reading of typed numbers. Stripe webhooks are tested with signed, tampered, replayed and duplicate events. The EFRAG export is checked for structure (formulas, dropdowns and named ranges untouched) and, where LibreOffice is installed, for the template's own calculations. CI runs the suite on Python 3.12 and 3.13, against PostgreSQL 16, and the LibreOffice check.
 
-## Trade-offs and what I would change
+## Trade-offs and what to change next
 
 * **Server-rendered pages with HTMX, no JavaScript framework.** One codebase, fast to build and easy to test end to end. A richer editor, with comments or live collaboration, would outgrow it.
-* **Writing into EFRAG's workbook at the XML level.** openpyxl drops the template's data-validation extensions, so I edit the cell XML directly and let a LibreOffice recalculation in CI prove the formulas still work. It is more code, and it has to be re-checked with every new template version.
+* **Writing into EFRAG's workbook at the XML level.** openpyxl drops the template's data-validation extensions, so the export edits the cell XML directly, and a LibreOffice recalculation in CI proves that the formulas still work. It is more code, and it has to be re-checked with every new template version.
 * **Credits reserved before each model call.** A failed call is refunded and a user can never overspend the plan, at the price of one more database write per request.
-* **Plain HTTPS calls to Stripe instead of the SDK.** Fewer dependencies and a webhook handler I fully understand; I give up the SDK's typed objects and automatic API versioning.
-* **What I would change first:** run EFRAG's converter inside the app, so the user downloads the Inline XBRL file and not only the filled template.
+* **Plain HTTPS calls to Stripe instead of the SDK.** Fewer dependencies and a webhook handler that is short enough to read in full, without the SDK's typed objects and automatic API versioning.
+* **First in line:** run EFRAG's converter inside the app, so the user downloads the Inline XBRL file and not only the filled template.
 
 ## Limits
 
 * The energy calculator only knows the Dutch factors for 2025 and says so when a report covers another country or year. It uses direct (TTW) emissions and the average grid and heat-network factors; add newer or other lists in [`app/emissions.py`](app/emissions.py).
 * Stripe runs in test mode; live payments also need VAT handling, invoices and terms of service.
-* No email verification or password reset yet.
-* Cookie sessions rely on `SameSite=Lax` against cross-site form posts; add CSRF tokens before exposing forms to third-party embeds.
+* No email verification and no reset for a forgotten password yet: both need a mail service.
+* The tables are created at start-up. A change to an existing table needs a migration tool such as Alembic before the app holds data worth keeping.
+* Behind a reverse proxy, set `FORWARDED_ALLOW_IPS` to its address and `COOKIE_SECURE=true`; otherwise every visitor shares one IP address in the rate limits.
 * Only the Basic Module. The forms are a plain-language selection of its datapoints, and the template export covers the datapoints the forms collect: check the official text and EFRAG's validation sheet before filing.
 * No vector database: drafting works from structured data, so it does not need retrieval. The [ESG RAG assistant](https://github.com/tjebbel/esg-rag-assistant) covers search over the standard's text.
 

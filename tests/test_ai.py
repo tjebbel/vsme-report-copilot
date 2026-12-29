@@ -65,7 +65,8 @@ def test_ai_rate_limit(client, auth, report_id, monkeypatch):
 def test_failed_ai_call_is_not_charged(client, auth, report_id, llm):
     llm.fail = True
     stream = events(draft(client, auth, report_id))
-    assert stream[-1]["type"] == "error" and "upstream timeout" in stream[-1]["message"]
+    assert stream[-1]["type"] == "error" and "does not count" in stream[-1]["message"]
+    assert "upstream timeout" not in stream[-1]["message"]  # details go to the log
     assert client.get("/api/billing/usage", headers=auth).json()["drafts_used"] == 0
 
 

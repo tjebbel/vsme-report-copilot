@@ -2,36 +2,48 @@
 from __future__ import annotations
 
 import json
-import re
+import logging
 from collections.abc import Iterator
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import PlainTextResponse, Response, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .. import vsme
-from ..gateway import api_user, create_token, get_db, hash_password, limit_ai, limit_api, verify_password
+from ..gateway import api_user, create_token, get_db, limit_ai, limit_api, limit_login
 from ..llm import LLMConfigError
 from ..models import Company, Draft, Report, UsageEvent, User
-from ..services import billing, efrag_template, payments, reports
+from ..services import accounts, billing, efrag_template, payments, reports
 from ..services.ai import AIService, DraftRequest, describe_for_review
 
+log = logging.getLogger("copilot")
 router = APIRouter(prefix="/api", dependencies=[Depends(limit_api)])
-EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+MAX_ID = 2**31 - 1  # the largest id PostgreSQL's integer column can hold; a larger one is an error, not a miss
 
 
 class Credentials(BaseModel):
-    email: str
-    password: str = Field(min_length=10, description="At least 10 characters")
+    email: str = Field(max_length=254)
+    password: str = Field(min_length=accounts.MIN_PASSWORD, max_length=accounts.MAX_PASSWORD, description="At least 10 characters")
+
+
+class PasswordChange(BaseModel):
+    current: str
+    new: str = Field(min_length=accounts.MIN_PASSWORD, max_length=accounts.MAX_PASSWORD)
+
+
+class Confirmation(BaseModel):
+    password: str
 
 
 class CompanyIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     name: str = Field(min_length=1, max_length=200)
-    country: str = "Netherlands"
-    sector: str = ""
+    country: str = Field("Netherlands", max_length=80)
+    sector: str = Field("", max_length=200)
 
 
 class ReportIn(BaseModel):
@@ -39,7 +51,8 @@ class ReportIn(BaseModel):
 
 
 class DisclosureIn(BaseModel):
-    values: dict[str, str]
+    # Text is read the way a person types it (Dutch or English notation); JSON numbers are taken as they are.
+    values: dict[str, str | int | float | bool | None]
 
 
 class PlanIn(BaseModel):
@@ -49,45 +62,26 @@ class PlanIn(BaseModel):
 # ----------------------------------------------------------------------------- helpers (also used by the web pages)
 
 
-def register_user(db: Session, email: str, password: str) -> User:
-    email = email.strip().lower()
-    if not EMAIL.match(email):
-        raise HTTPException(422, "Enter a valid email address.")
-    if len(password) < 10:
-        raise HTTPException(422, "Use a password of at least 10 characters.")
-    user = User(email=email, password_hash=hash_password(password))
-    db.add(user)
-    try:
-        db.commit()
-    except IntegrityError:
-        db.rollback()
-        raise HTTPException(409, "An account with this email already exists.") from None
-    return user
-
-
-def authenticate(db: Session, email: str, password: str) -> User | None:
-    user = db.scalar(select(User).where(User.email == email.strip().lower()))
-    return user if user and verify_password(password, user.password_hash) else None
-
-
 def owned_company(db: Session, user: User, company_id: int) -> Company:
-    company = db.get(Company, company_id)
+    company = db.get(Company, company_id) if 0 < company_id <= MAX_ID else None
     if company is None or company.owner_id != user.id:
         raise HTTPException(404, "Company not found.")
     return company
 
 
 def owned_report(db: Session, user: User, report_id: int) -> Report:
-    report = db.get(Report, report_id)
+    report = db.get(Report, report_id) if 0 < report_id <= MAX_ID else None
     if report is None or report.company.owner_id != user.id:  # someone else's report looks like no report
         raise HTTPException(404, "Report not found.")
     return report
 
 
 def create_company(db: Session, user: User, data: CompanyIn) -> Company:
+    billing.lock_account(db, user)
     if not billing.can_add_company(db, user):
-        raise billing.QuotaExceeded(f"The {billing.plan_of(user).name} plan allows {billing.plan_of(user).companies} company. Upgrade to Pro for more.")
-    company = Company(owner_id=user.id, name=data.name.strip(), country=data.country.strip(), sector=data.sector.strip())
+        db.rollback()
+        raise billing.QuotaExceeded(billing.company_limit_message(user))
+    company = Company(owner_id=user.id, name=data.name, country=data.country, sector=data.sector)
     db.add(company)
     db.commit()
     return company
@@ -119,6 +113,9 @@ def report_view(db: Session, report: Report) -> dict:
     }
 
 
+AI_FAILED = "The AI service did not answer. This attempt does not count towards your plan; please try again."
+
+
 def sse(payload: dict) -> str:
     return f"data: {json.dumps(payload)}\n\n"
 
@@ -126,23 +123,46 @@ def sse(payload: dict) -> str:
 # ----------------------------------------------------------------------------- auth
 
 
-@router.post("/auth/register", status_code=201)
+@router.post("/auth/register", status_code=201, dependencies=[Depends(limit_login)])
 def api_register(body: Credentials, db: Session = Depends(get_db)):
-    user = register_user(db, body.email, body.password)
+    user = accounts.register(db, body.email, body.password)
     return {"id": user.id, "email": user.email, "plan": user.plan}
 
 
-@router.post("/auth/token")
-def api_token(body: Credentials, db: Session = Depends(get_db)):
-    user = authenticate(db, body.email, body.password)
+@router.post("/auth/token", dependencies=[Depends(limit_login)])
+def api_token(body: Credentials, request: Request, db: Session = Depends(get_db)):
+    user = accounts.authenticate(request, db, body.email, body.password)
     if user is None:
         raise HTTPException(401, "Wrong email or password.")
-    return {"access_token": create_token(user.id), "token_type": "bearer"}
+    return {"access_token": create_token(user), "token_type": "bearer"}
 
 
 @router.get("/me")
 def me(user: User = Depends(api_user), db: Session = Depends(get_db)):
     return {"id": user.id, "email": user.email, "usage": billing.usage_summary(db, user)}
+
+
+@router.post("/auth/password")
+def api_change_password(body: PasswordChange, request: Request, user: User = Depends(api_user), db: Session = Depends(get_db)):
+    """Change the password. Every existing token stops working; the new one is in the answer."""
+    accounts.change_password(request, db, user, body.current, body.new)
+    return {"access_token": create_token(user), "token_type": "bearer"}
+
+
+@router.get("/me/export")
+def export_account(user: User = Depends(api_user), db: Session = Depends(get_db)):
+    """Everything stored about this account, as one JSON file."""
+    return Response(
+        json.dumps(accounts.export(db, user), indent=2, ensure_ascii=False),
+        media_type="application/json",
+        headers={"Content-Disposition": 'attachment; filename="vsme-copilot-account.json"'},
+    )
+
+
+@router.post("/me/delete", status_code=204)
+def delete_account(body: Confirmation, request: Request, user: User = Depends(api_user), db: Session = Depends(get_db)):
+    """Delete the account with its companies, reports, drafts and usage. This cannot be undone."""
+    accounts.delete(request, db, user, body.password)
 
 
 # ----------------------------------------------------------------------------- companies and reports
@@ -159,6 +179,13 @@ def api_create_company(body: CompanyIn, user: User = Depends(api_user), db: Sess
     return {"id": company.id, "name": company.name}
 
 
+@router.delete("/companies/{company_id}", status_code=204)
+def api_delete_company(company_id: int, user: User = Depends(api_user), db: Session = Depends(get_db)):
+    """Delete a company with its reports and drafts. AI use this month still counts."""
+    db.delete(owned_company(db, user, company_id))
+    db.commit()
+
+
 @router.post("/companies/{company_id}/reports", status_code=201)
 def api_create_report(company_id: int, body: ReportIn, user: User = Depends(api_user), db: Session = Depends(get_db)):
     report = create_report(db, owned_company(db, user, company_id), body.year)
@@ -168,6 +195,12 @@ def api_create_report(company_id: int, body: ReportIn, user: User = Depends(api_
 @router.get("/reports/{report_id}")
 def get_report(report_id: int, user: User = Depends(api_user), db: Session = Depends(get_db)):
     return report_view(db, owned_report(db, user, report_id))
+
+
+@router.delete("/reports/{report_id}", status_code=204)
+def api_delete_report(report_id: int, user: User = Depends(api_user), db: Session = Depends(get_db)):
+    db.delete(owned_report(db, user, report_id))
+    db.commit()
 
 
 class ReportPatch(BaseModel):
@@ -187,17 +220,17 @@ def patch_report(report_id: int, body: ReportPatch, user: User = Depends(api_use
 def put_disclosure(report_id: int, code: str, body: DisclosureIn, user: User = Depends(api_user), db: Session = Depends(get_db)):
     report = owned_report(db, user, report_id)
     try:
-        errors = reports.save_disclosure(db, report, code, body.values)
+        saved = reports.save_disclosure(db, report, code, body.values)
     except KeyError as exc:
         raise HTTPException(404, str(exc)) from None
     filled, required = reports.completeness(report)[code.upper()]
-    return {"errors": errors, "filled": filled, "required": required, "checks": reports.rule_checks(report)}
+    return {"errors": saved.errors, "notes": saved.notes, "filled": filled, "required": required, "checks": reports.rule_checks(report)}
 
 
 @router.get("/reports/{report_id}/export.md", response_class=PlainTextResponse)
 def export(report_id: int, user: User = Depends(api_user), db: Session = Depends(get_db)):
     report = owned_report(db, user, report_id)
-    filename = f"vsme-report-{report.company.name.lower().replace(' ', '-')}-{report.year}.md"
+    filename = f"vsme-report-{reports.file_slug(report.company.name)}-{report.year}.md"
     return PlainTextResponse(
         reports.export_markdown(db, report),
         media_type="text/markdown",
@@ -222,8 +255,7 @@ def export_efrag(report_id: int, user: User = Depends(api_user), db: Session = D
     """The report written into EFRAG's official VS Digital Template, ready for EFRAG's XBRL converter."""
     report = owned_report(db, user, report_id)
     content, _ = efrag_template.export(report)
-    slug = re.sub(r"[^a-z0-9]+", "-", report.company.name.lower()).strip("-") or "company"
-    filename = f"vs-digital-template-{slug}-{report.year}.xlsx"
+    filename = f"vs-digital-template-{reports.file_slug(report.company.name)}-{report.year}.xlsx"
     return Response(
         content,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -265,8 +297,7 @@ def stream_draft(report_id: int, code: str, request: Request, user: User = Depen
 
         return StreamingResponse(replay(), media_type="text/event-stream", headers=headers)
 
-    billing.check_quota(db, user, "draft")
-    usage_id = billing.record(db, user, "draft").id
+    usage_id = billing.reserve(db, user, "draft").id
     sessions = request.app.state.db.sessions
 
     def generate() -> Iterator[str]:
@@ -275,13 +306,11 @@ def stream_draft(report_id: int, code: str, request: Request, user: User = Depen
             for chunk in ai.stream_draft(draft_request):
                 parts.append(chunk)
                 yield sse({"type": "token", "text": chunk})
-        except Exception as exc:  # refund the usage when the AI call fails
+        except Exception:
+            log.exception("draft %s of report %s failed", disclosure.code, report_id)
             with sessions() as session:
-                event = session.get(UsageEvent, usage_id)
-                if event:
-                    session.delete(event)
-                    session.commit()
-            yield sse({"type": "error", "message": f"The AI service failed: {exc}"})
+                billing.refund(session, usage_id)
+            yield sse({"type": "error", "message": AI_FAILED})
             return
         text = "".join(parts).strip()
         unverified = ai.check_numbers(text, draft_request)
@@ -308,16 +337,27 @@ def stream_draft(report_id: int, code: str, request: Request, user: User = Depen
     return StreamingResponse(generate(), media_type="text/event-stream", headers=headers)
 
 
+class AIFailed(Exception):
+    """The model provider did not answer. The details are in the log, not on the page."""
+
+
 def run_review(db: Session, request: Request, user: User, report: Report) -> dict:
-    billing.check_quota(db, user, "review")
     ai: AIService = request.app.state.ai
+    _ = ai.model  # a missing API key raises LLMConfigError here, before anything is counted
+    usage_id = billing.reserve(db, user, "review").id
 
     def read(code: str) -> str:
         lines, derived, gaps = reports.disclosure_inputs(report, code)
         return describe_for_review(code, lines, derived, gaps)
 
-    result = ai.review(read)
-    billing.record(db, user, "review", result.input_tokens, result.output_tokens)
+    try:
+        result = ai.review(read)
+    except Exception as exc:
+        log.exception("review of report %s failed", report.id)
+        billing.refund(db, usage_id)
+        raise AIFailed(AI_FAILED) from exc
+    billing.set_usage(db.get(UsageEvent, usage_id), result.input_tokens, result.output_tokens)
+    db.commit()
     return {
         "summary": result.summary,
         "issues": [{"disclosure": i.disclosure, "severity": i.severity, "message": i.message} for i in result.issues],
@@ -332,6 +372,8 @@ def review(report_id: int, request: Request, user: User = Depends(api_user), db:
         return run_review(db, request, user, report)
     except LLMConfigError as exc:
         raise HTTPException(503, str(exc)) from None
+    except AIFailed as exc:
+        raise HTTPException(502, str(exc)) from None
 
 
 # ----------------------------------------------------------------------------- billing

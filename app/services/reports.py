@@ -3,13 +3,17 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
+import unicodedata
+from collections.abc import Mapping
 from dataclasses import dataclass
+from decimal import Decimal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import vsme
+from .. import emissions, vsme
 from ..models import Datapoint, Draft, Report
 
 PROMPT_VERSION = "draft-v2"
@@ -25,8 +29,19 @@ class Metric:
         return f"{self.label}: {with_unit(format_number(self.value), self.unit)}"
 
 
+def plain_number(value: float) -> str:
+    """The shortest plain notation that reads back as the same number: 24, 420.5, 0.00001 (never 1e-05)."""
+    text = format(Decimal(repr(float(value))), "f")
+    return text.rstrip("0").rstrip(".") if "." in text else text
+
+
 def format_number(value: float) -> str:
-    """Thousands separators, at most two decimals, no trailing zeros: 2,400,000 / 420.5 / 54.17."""
+    """Thousands separators, at most two decimals, no trailing zeros: 2,400,000 / 420.5 / 54.17.
+
+    Below 1, three significant digits are kept, so 0.125 stays 0.125 and 0.004 does not turn into 0.
+    """
+    if 0 < abs(value) < 1:
+        return plain_number(float(f"{value:.3g}"))
     text = f"{value:,.2f}"
     return text.rstrip("0").rstrip(".")
 
@@ -40,31 +55,88 @@ def with_unit(value: str, unit: str) -> str:
 # ----------------------------------------------------------------------------- values
 
 
-def parse_value(field: vsme.Field, raw: str | None) -> tuple[str | None, str | None]:
+MAX_NUMBER = 1e15
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_GROUPED = {",": re.compile(r"\d{1,3}(,\d{3})+"), ".": re.compile(r"\d{1,3}(\.\d{3})+")}
+
+
+class NotANumber(ValueError):
+    pass
+
+
+def read_number(raw: str) -> tuple[float, str | None]:
+    """Read a typed number in Dutch or English notation. Returns (number, note on how it was read).
+
+    With both separators, the last one is the decimal mark: 1.234,5 and 1,234.5. A separator that occurs
+    twice marks thousands: 2.400.000. One separator marks decimals, 420,5 or 0.125, except in front of
+    exactly three digits, where the two notations clash. The app is made for Dutch companies, so 1.250 is
+    read as 1250, and the form says so. 180,000 is refused: it is 180 in Dutch and 180000 in English, and a
+    factor of a thousand is too much to guess.
+    """
+    text = re.sub(r"[\s\u00a0\u202f'’]", "", raw)
+    if not re.fullmatch(r"\d[\d.,]*|[.,]\d+", text):
+        raise NotANumber("is not a number")
+    marks = [ch for ch in text if ch in ".,"]
+    if not marks:
+        return float(text), None
+    last, other = marks[-1], "." if marks[-1] == "," else ","
+    if other in marks:  # both kinds: the other one has to form proper groups of three
+        whole, _, decimals = text.rpartition(last)
+        if marks.count(last) > 1 or not _GROUPED[other].fullmatch(whole):
+            raise NotANumber("is not a number")
+        return float(f"{whole.replace(other, '')}.{decimals or '0'}"), None
+    if len(marks) > 1:
+        if not _GROUPED[last].fullmatch(text):
+            raise NotANumber("is not a number")
+        return float(text.replace(last, "")), None
+    whole, _, decimals = text.partition(last)
+    if len(decimals) == 3 and 1 <= len(whole) <= 3 and not whole.startswith("0"):
+        if last == ",":
+            small = whole if decimals == "000" else f"{whole},{decimals}0"
+            raise NotANumber(f"can mean two things. Type {whole}{decimals} or {small}")
+        return float(whole + decimals), f"Read as {whole}{decimals}. For a decimal number, type {whole},{decimals.rstrip('0') or '0'}."
+    return float(f"{whole or '0'}.{decimals or '0'}"), None
+
+
+def parse_value(field: vsme.Field, raw: object) -> tuple[str | None, str | None]:
     """Normalise a form value. Returns (value or None if empty, error message or None)."""
-    raw = (raw or "").strip()
-    if field.kind == "bool":
-        return ("yes" if raw.lower() in ("yes", "true", "on", "1", "ja") else "no" if raw else None), None
-    if not raw:
-        return None, None
-    if field.kind == "number":
-        text = raw.replace(" ", "").replace("\u00a0", "")
-        if re.fullmatch(r"-?\d{1,3}(\.\d{3})+(,\d+)?", text):  # Dutch style 1.234,5
-            text = text.replace(".", "").replace(",", ".")
-        elif re.fullmatch(r"-?\d+,\d+", text):  # 12,5
-            text = text.replace(",", ".")
-        else:
-            text = text.replace(",", "")  # 1,234.5
+    value, error, _ = read_value(field, raw)
+    return value, error
+
+
+def read_value(field: vsme.Field, raw: object) -> tuple[str | None, str | None, str | None]:
+    """Like parse_value, plus a note on how an ambiguous number was read.
+
+    Text is read the way a person types it. A JSON number or boolean from the API is taken as it is.
+    """
+    if isinstance(raw, bool):
+        raw = "yes" if raw else "no"
+    if field.kind == "number" and isinstance(raw, (int, float)):
+        number, note = float(raw), None
+    else:
+        text = _CONTROL.sub("", str(raw if raw is not None else "")).strip()
+        if not text:
+            return None, None, None
+        if field.kind == "bool":
+            answer = {"yes": "yes", "true": "yes", "on": "yes", "1": "yes", "ja": "yes", "no": "no", "false": "no", "off": "no", "0": "no", "nee": "no"}
+            if text.lower() not in answer:
+                return None, f"{field.label}: answer yes or no", None
+            return answer[text.lower()], None, None
+        if field.kind == "choice":
+            return (text, None, None) if text in field.choices else (None, f"{field.label}: choose one of {', '.join(field.choices)}", None)
+        if field.kind == "text":
+            return text[:4000], None, None
+        if re.match(r"[-−–]\s*[\d.,]", text):
+            return None, f"{field.label}: cannot be negative", None
         try:
-            number = float(text)
-        except ValueError:
-            return None, f"{field.label}: '{raw}' is not a number"
-        if number < 0:
-            return None, f"{field.label}: cannot be negative"
-        return (str(int(number)) if number.is_integer() else str(number)), None
-    if field.kind == "choice" and raw not in field.choices:
-        return None, f"{field.label}: choose one of {', '.join(field.choices)}"
-    return raw[:4000], None
+            number, note = read_number(text)
+        except NotANumber as exc:
+            return None, f"{field.label}: '{text[:40]}' {exc}", None
+    if not math.isfinite(number) or number > MAX_NUMBER:
+        return None, f"{field.label}: this number is too large", None
+    if number < 0:
+        return None, f"{field.label}: cannot be negative", None
+    return plain_number(number), None, note
 
 
 def values(report: Report) -> dict[str, str]:
@@ -78,17 +150,28 @@ def number(report_values: dict[str, str], key: str) -> float | None:
         return None
 
 
-def save_disclosure(session: Session, report: Report, code: str, form: dict[str, str]) -> dict[str, str]:
-    """Validate and store the fields of one disclosure. Returns errors per field key."""
+@dataclass
+class Saved:
+    errors: dict[str, str]  # per field key: not saved, and why
+    notes: dict[str, str]  # per field key: saved, and how an ambiguous number was read
+
+
+def save_disclosure(session: Session, report: Report, code: str, form: Mapping[str, object]) -> Saved:
+    """Validate and store the fields of one disclosure."""
     disclosure = vsme.get(code)
     existing = {dp.key: dp for dp in report.datapoints}
-    errors: dict[str, str] = {}
+    saved = Saved({}, {})
     for field in disclosure.fields:
         key = f"{disclosure.code}.{field.key}"
-        value, error = parse_value(field, form.get(field.key))
+        raw = form.get(field.key)
+        if key in existing and isinstance(raw, str) and raw.strip() == existing[key].value:
+            continue  # untouched: a stored 12.375 must not come back as 12375 on the next save
+        value, error, note = read_value(field, raw)
         if error:
-            errors[field.key] = error
+            saved.errors[field.key] = error
             continue
+        if note:
+            saved.notes[field.key] = note
         if value is None:
             if key in existing:
                 session.delete(existing[key])
@@ -99,7 +182,7 @@ def save_disclosure(session: Session, report: Report, code: str, form: dict[str,
             report.datapoints.append(Datapoint(key=key, value=value))
     session.commit()
     session.refresh(report)
-    return errors
+    return saved
 
 
 # ----------------------------------------------------------------------------- analysis
@@ -188,11 +271,45 @@ def rule_checks(report: Report) -> list[str]:
         issues.append("B3: Scope 1 emissions without any fuel use; check refrigerant leaks or the fuel figure.")
     if (number(v, "B3.electricity_mwh") or 0) > 0 and number(v, "B3.scope2_location_tco2e") == 0:
         issues.append("B3: location-based Scope 2 is zero although electricity is used; it uses the grid average, also with a green contract.")
+    issues += unit_checks(v)
     for key, label in (("B8.turnover_rate_pct", "Employee turnover rate"), ("B10.collective_bargaining_pct", "Collective bargaining coverage")):
         value = number(v, key)
         if value is not None and value > 100:
             issues.append(f"{key.split('.')[0]}: {label} is above 100%.")
     return issues
+
+
+# Emissions per MWh that no common fuel or European grid reaches. For comparison: the calculator's own
+# factors give about 0.20 t/MWh for natural gas, 0.25 for diesel and 0.22 for the Dutch grid.
+MAX_FUEL_T_PER_MWH = 0.5
+MAX_GRID_T_PER_MWH = 1.2
+
+
+def unit_checks(v: dict[str, str]) -> list[str]:
+    """Mistakes of a factor of a thousand: kWh typed as MWh, kilograms as tonnes, turnover in thousands."""
+    issues = []
+    fuels, scope1 = number(v, "B3.fuels_mwh"), number(v, "B3.scope1_tco2e")
+    if fuels and scope1 is not None:
+        intensity = scope1 / fuels
+        if intensity > MAX_FUEL_T_PER_MWH:
+            issues.append(f"B3: Scope 1 is {format_number(intensity)} tCO2e per MWh of fuel; natural gas gives about {_factor('gas_m3')}. "
+                          "Check the units, or explain other sources such as refrigerants or processes.")
+        elif 0 < intensity < 0.02 and not number(v, "B3.fuels_renewable_mwh"):
+            issues.append(f"B3: Scope 1 is only {format_number(intensity)} tCO2e per MWh of fuel; natural gas gives about {_factor('gas_m3')}. "
+                          "Check whether fuel use was entered in kWh, or whether most of it is purchased heat.")
+    electricity, scope2 = number(v, "B3.electricity_mwh"), number(v, "B3.scope2_location_tco2e")
+    if electricity and scope2 is not None and scope2 / electricity > MAX_GRID_T_PER_MWH:
+        issues.append(f"B3: Scope 2 is {format_number(scope2 / electricity)} tCO2e per MWh of electricity; the Dutch grid average is {_factor('electricity_kwh')}. "
+                      "Check whether emissions were entered in kilograms.")
+    turnover, employees = number(v, "B1.turnover_eur"), number(v, "B1.employees")
+    if turnover and employees and turnover / employees < 1000:
+        issues.append(f"B1: turnover is EUR {format_number(turnover / employees)} per employee. Enter the full amount in euros, not in thousands.")
+    return issues
+
+
+def _factor(key: str) -> str:
+    carrier = next(c for c in emissions.CARRIERS if c.key == key)
+    return format_number(round(carrier.kg_co2e_per_unit / (carrier.mj_per_unit / 3.6), 2))
 
 
 # ----------------------------------------------------------------------------- AI inputs and export
@@ -231,6 +348,17 @@ def latest_drafts(session: Session, report: Report) -> dict[str, Draft]:
     return {d.disclosure: d for d in drafts}  # later drafts overwrite earlier ones
 
 
+def file_slug(name: str) -> str:
+    """A company name as part of a file name, in plain ASCII: 'Łódź "BV"' -> 'odz-bv'."""
+    ascii_name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", "-", ascii_name.lower()).strip("-")[:80] or "company"
+
+
+def _cell(text: str) -> str:
+    """One Markdown table cell: no line breaks and no bare pipes."""
+    return re.sub(r"\s*\n\s*", "<br>", text.strip()).replace("|", "\\|")
+
+
 def export_markdown(session: Session, report: Report) -> str:
     company = report.company
     drafts = latest_drafts(session, report)
@@ -249,7 +377,7 @@ def export_markdown(session: Session, report: Report) -> str:
         lines, derived, gaps = disclosure_inputs(report, disclosure.code)
         if lines or derived:
             out += ["| Datapoint | Value |", "|---|---|"]
-            out += [f"| {line.split(': ', 1)[0]} | {line.split(': ', 1)[1]} |" for line in lines + derived]
+            out += ["| {} | {} |".format(*map(_cell, line.split(": ", 1))) for line in lines + derived]
             out.append("")
         if gaps:
             out += [f"*Not yet reported: {', '.join(gaps)}.*", ""]

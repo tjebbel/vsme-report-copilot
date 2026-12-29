@@ -11,6 +11,6 @@
 {% if report.year != factor_year or report.company.country != factor_country %}
 <p class="notice">These are factors for the {{ factor_country }} in {{ factor_year }}. This report is about {{ report.company.country }} in {{ report.year }}: use factors for that country and year before you publish.</p>
 {% endif %}
-<button type="button" class="compact" onclick="useCalculated(this)" {% for key, value in result.fields.items() %}data-field-{{ key }}="{{ value }}" {% endfor %}>Use these totals in B3</button>
+<button type="button" class="compact" data-use-calculated {% for key, value in result.fields.items() %}data-field-{{ key }}="{{ value }}" {% endfor %}>Use these totals in B3</button>
 <small>Fills the form below. Nothing is saved until you press Save B3.</small>
 {% endif %}

@@ -4,19 +4,25 @@ Every request passes through here before it reaches the business logic, AI or bi
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
 import logging
+import re
 import threading
 import time
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
+from functools import lru_cache
+from urllib.parse import urlsplit
 
 import jwt
 from argon2 import PasswordHasher
-from argon2.exceptions import VerifyMismatchError
+from argon2.exceptions import InvalidHashError, VerificationError
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.responses import JSONResponse, Response
 
 from .config import settings
 from .models import User
@@ -36,20 +42,50 @@ def hash_password(password: str) -> str:
 def verify_password(password: str, hashed: str) -> bool:
     try:
         return _hasher.verify(hashed, password)
-    except VerifyMismatchError:
+    except (VerificationError, InvalidHashError):
         return False
 
 
-def create_token(user_id: int) -> str:
+@lru_cache(maxsize=1)
+def _dummy_hash() -> str:
+    return _hasher.hash("nobody has this password")
+
+
+def verify_login(user: User | None, password: str) -> bool:
+    """Check a password in the same time whether or not the account exists, so timing tells nothing."""
+    ok = verify_password(password, user.password_hash if user else _dummy_hash())
+    return ok and user is not None
+
+
+def _password_mark(user: User) -> str:
+    """Changes with the password, so a password change ends every session, and so does a deleted account."""
+    return hashlib.sha256(user.password_hash.encode()).hexdigest()[:16]
+
+
+def create_token(user: User) -> str:
     expires = datetime.now(UTC) + timedelta(hours=settings.session_hours)
-    return jwt.encode({"sub": str(user_id), "exp": expires}, settings.secret_key, algorithm="HS256")
+    return jwt.encode({"sub": str(user.id), "exp": expires, "pwd": _password_mark(user)}, settings.secret_key, algorithm="HS256")
 
 
-def user_id_from_token(token: str) -> int | None:
+def user_from_token(db: Session, token: str) -> User | None:
     try:
-        return int(jwt.decode(token, settings.secret_key, algorithms=["HS256"])["sub"])
+        claims = jwt.decode(token, settings.secret_key, algorithms=["HS256"], options={"require": ["exp", "sub"]})
+        user = db.get(User, int(claims["sub"]))
     except (jwt.PyJWTError, KeyError, ValueError):
         return None
+    return user if user and hmac.compare_digest(str(claims.get("pwd", "")), _password_mark(user)) else None
+
+
+def set_session_cookie(request: Request, response: Response, user: User) -> None:
+    response.set_cookie(COOKIE, create_token(user), max_age=settings.session_hours * 3600, **_cookie_flags(request))
+
+
+def clear_session_cookie(request: Request, response: Response) -> None:
+    response.delete_cookie(COOKIE, **_cookie_flags(request))
+
+
+def _cookie_flags(request: Request) -> dict:
+    return {"httponly": True, "samesite": "lax", "secure": settings.cookie_secure or request.url.scheme == "https"}
 
 
 # ----------------------------------------------------------------------------- dependencies
@@ -72,8 +108,7 @@ def _token(request: Request) -> str | None:
 
 def optional_user(request: Request, db: Session = Depends(get_db)) -> User | None:
     token = _token(request)
-    user_id = user_id_from_token(token) if token else None
-    return db.get(User, user_id) if user_id else None
+    return user_from_token(db, token) if token else None
 
 
 def api_user(user: User | None = Depends(optional_user)) -> User:
@@ -145,20 +180,86 @@ def limit_api(request: Request, user: User | None = Depends(optional_user)) -> N
     request.app.state.limiter.hit(f"api:{_client_key(request, user)}", settings.rate_limit_api)
 
 
-def limit_ai(request: Request, user: User = Depends(api_user)) -> None:
+def limit_ai(request: Request, user: User | None = Depends(optional_user)) -> None:
     request.app.state.limiter.hit(f"ai:{_client_key(request, user)}", settings.rate_limit_ai)
+
+
+def limit_login(request: Request) -> None:
+    """Password guesses and sign-ups per IP address, whether or not a session is sent along."""
+    request.app.state.limiter.hit(f"login:{_client_key(request, None)}", settings.rate_limit_login)
+
+
+def limit_account(request: Request, email: str) -> None:
+    """Password guesses per account, from any number of addresses."""
+    digest = hashlib.sha256(email.strip().lower().encode()).hexdigest()[:32]
+    request.app.state.limiter.hit(f"account:{digest}", settings.rate_limit_login)
 
 
 # ----------------------------------------------------------------------------- middleware
 
 
+_REQUEST_ID = re.compile(r"[A-Za-z0-9_.-]{1,64}")
+_SAFE_METHODS = {"GET", "HEAD", "OPTIONS", "TRACE"}
+WEBHOOK_PATH = "/api/billing/webhook"  # signed by Stripe, sent without a browser
+
+_STRIPE_PAGES = "https://checkout.stripe.com https://billing.stripe.com"
+_CSP = (
+    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; "
+    f"base-uri 'none'; frame-ancestors 'none'; form-action 'self' {_STRIPE_PAGES}"
+)
+# FastAPI's API documentation loads Swagger UI from a CDN and starts it with an inline script.
+_CSP_DOCS = (
+    "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+    "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; img-src 'self' data: https://fastapi.tiangolo.com; "
+    "worker-src blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+)
+
+
+def is_cross_site(request: Request) -> bool:
+    """A state-changing request that another website made the browser send.
+
+    Browsers say where a request comes from in Sec-Fetch-Site, and older ones in Origin; a page cannot
+    forge either. Requests with a bearer token, webhooks and non-browser clients carry no cookie that
+    another site could abuse.
+    """
+    if request.method in _SAFE_METHODS or request.url.path == WEBHOOK_PATH or request.headers.get("authorization"):
+        return False
+    site = request.headers.get("sec-fetch-site")
+    if site:
+        return site not in ("same-origin", "none")
+    origin = request.headers.get("origin")
+    return bool(origin) and urlsplit(origin).netloc != request.headers.get("host", "")
+
+
+def add_security_headers(request: Request, response: Response) -> None:
+    path = request.url.path
+    headers = {
+        "Content-Security-Policy": _CSP_DOCS if path in ("/docs", "/redoc") else _CSP,
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "Referrer-Policy": "same-origin",
+        "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    }
+    if settings.cookie_secure or request.url.scheme == "https":
+        headers["Strict-Transport-Security"] = "max-age=31536000"
+    if not path.startswith("/static/"):
+        headers["Cache-Control"] = "no-store"  # company data stays out of shared and browser caches
+    for name, value in headers.items():
+        response.headers.setdefault(name, value)
+
+
 class RequestContext(BaseHTTPMiddleware):
-    """Adds an X-Request-ID header and logs method, path, status and duration."""
+    """Refuses cross-site posts, sets security headers and an X-Request-ID, and logs status and duration."""
 
     async def dispatch(self, request: Request, call_next):
-        request_id = request.headers.get("x-request-id") or uuid.uuid4().hex[:12]
+        given = request.headers.get("x-request-id", "")
+        request_id = given if _REQUEST_ID.fullmatch(given) else uuid.uuid4().hex[:12]
         started = time.perf_counter()
-        response = await call_next(request)
+        if is_cross_site(request):
+            response: Response = JSONResponse({"detail": "This request came from another website and was refused."}, status_code=403)
+        else:
+            response = await call_next(request)
+        add_security_headers(request, response)
         response.headers["X-Request-ID"] = request_id
         log.info("%s %s %s %.0fms id=%s", request.method, request.url.path, response.status_code, (time.perf_counter() - started) * 1000, request_id)
         return response

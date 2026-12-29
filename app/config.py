@@ -16,6 +16,8 @@ def _secret_key() -> str:
     if not key:
         warnings.warn("SECRET_KEY is not set: using a random key, so everyone is logged out when the app restarts.", stacklevel=2)
         key = secrets.token_urlsafe(32)
+    elif len(key) < 32:
+        warnings.warn("SECRET_KEY is short: anyone who guesses it can log in as any user. Use 32 characters or more.", stacklevel=2)
     return key
 
 
@@ -28,6 +30,8 @@ class Settings:
     session_hours: int = 12
     # requests per minute per user (or per IP when logged out)
     rate_limit_api: int = field(default_factory=lambda: int(os.environ.get("RATE_LIMIT_API", "120")))
+    # password guesses and sign-ups per minute, per IP address and per account
+    rate_limit_login: int = field(default_factory=lambda: int(os.environ.get("RATE_LIMIT_LOGIN", "10")))
     rate_limit_ai: int = field(default_factory=lambda: int(os.environ.get("RATE_LIMIT_AI", "10")))
 
 

@@ -24,6 +24,7 @@ import urllib.request
 from dataclasses import dataclass
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..models import StripeEvent, User
@@ -143,11 +144,17 @@ def handle_event(session: Session, event: dict) -> str:
             user.stripe_subscription_id = obj.get("subscription") or user.stripe_subscription_id
             result = f"user {user.id} upgraded to pro"
     elif kind in ("customer.subscription.updated", "customer.subscription.deleted"):
-        user = session.scalar(select(User).where(User.stripe_customer_id == obj.get("customer")))
-        if user is not None:
+        user = session.scalar(select(User).where(User.stripe_customer_id == obj["customer"])) if obj.get("customer") else None
+        if user is not None and user.stripe_subscription_id and obj.get("id") and obj["id"] != user.stripe_subscription_id:
+            result = "ignored: an earlier subscription of this customer"
+        elif user is not None:
             active = kind == "customer.subscription.updated" and obj.get("status") in ACTIVE
             user.plan = "pro" if active else "free"
             result = f"user {user.id} now on {user.plan}"
     session.add(StripeEvent(id=event_id, type=kind))
-    session.commit()
+    try:
+        session.commit()
+    except IntegrityError:  # the same event arrived twice at the same moment; the other one was applied
+        session.rollback()
+        return "duplicate"
     return result
