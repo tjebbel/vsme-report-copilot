@@ -1,0 +1,16 @@
+{% if error %}<p class="error">{{ error }}</p>{% else %}
+<table>
+  <thead><tr><th>Energy</th><th>Quantity</th><th>MWh</th><th>Factor (kg CO2e)</th><th>tCO2e</th><th>Scope</th></tr></thead>
+  <tbody>
+  {% for line in result.lines %}
+    <tr><td>{{ line.carrier.label }}</td><td>{{ fmt(line.quantity) }} {{ line.carrier.unit }}</td><td>{{ fmt(line.mwh) }}</td>
+    <td>{{ line.carrier.kg_co2e_per_unit }} per {{ line.carrier.unit | replace('litres', 'litre') }}</td><td>{{ fmt(line.tco2e) }}</td><td>{{ line.carrier.scope }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% if report.year != factor_year or report.company.country != factor_country %}
+<p class="notice">These are factors for the {{ factor_country }} in {{ factor_year }}. This report is about {{ report.company.country }} in {{ report.year }}: use factors for that country and year before you publish.</p>
+{% endif %}
+<button type="button" class="compact" onclick="useCalculated(this)" {% for key, value in result.fields.items() %}data-field-{{ key }}="{{ value }}" {% endfor %}>Use these totals in B3</button>
+<small>Fills the form below. Nothing is saved until you press Save B3.</small>
+{% endif %}

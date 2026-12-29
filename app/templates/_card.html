@@ -8,6 +8,21 @@
 
   <details{% if c.opened %} open{% endif %}>
     <summary>Data</summary>
+    {% if c.d.code == 'B3' %}
+    <details class="calculator">
+      <summary>Calculate from your energy bills</summary>
+      <form hx-post="/reports/{{ report.id }}/energy-calculator" hx-target="#calculator-result" hx-swap="innerHTML">
+        <div class="grid">
+          {% for carrier in c.carriers %}
+          <label>{{ carrier.label }} <small>({{ carrier.unit }})</small><input name="{{ carrier.key }}" inputmode="decimal" autocomplete="off"></label>
+          {% endfor %}
+        </div>
+        <button type="submit" class="secondary compact">Calculate</button>
+        <small>Dutch factors for {{ c.factor_year }} from <a href="{{ c.factor_source }}" target="_blank" rel="noopener">co2emissiefactoren.nl</a>, direct emissions only.</small>
+      </form>
+      <div id="calculator-result"></div>
+    </details>
+    {% endif %}
     <form hx-post="/reports/{{ report.id }}/disclosures/{{ c.d.code }}" hx-target="#card-{{ c.d.code }}" hx-swap="outerHTML">
       {% for f in c.d.fields %}
         {% set value = c['values'][f.key] %}

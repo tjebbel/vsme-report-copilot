@@ -54,3 +54,13 @@ function handle(message, target, meta) {
     meta.classList.add("error");
   }
 }
+
+// Copies the calculator's totals into the B3 form. The user still has to save.
+function useCalculated(button) {
+  const card = button.closest("article");
+  for (const { name, value } of button.attributes) {
+    if (!name.startsWith("data-field-")) continue;
+    const input = card.querySelector(`input[name="${name.slice("data-field-".length)}"]`);
+    if (input) input.value = value;
+  }
+}

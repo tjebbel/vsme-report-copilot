@@ -49,3 +49,6 @@
 .toolbar select { width: auto; margin: 0; padding: 0.3rem 2.2rem 0.3rem 0.6rem; height: auto; font-size: 0.875rem; }
 details.efrag { margin: 1rem 0; }
 details.efrag ul { margin-bottom: 0; }
+details.calculator { background: #f7f9f8; padding: 0.6rem 0.9rem; border-radius: 0.4rem; }
+details.calculator input { margin-bottom: 0.4rem; }
+#calculator-result { overflow-x: auto; margin-top: 0.75rem; }

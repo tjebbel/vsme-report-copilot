@@ -9,7 +9,7 @@
 Banks, investors and large customers ask SMEs for sustainability data, and since 2026 the EU Voluntary Standard (Delegated Regulation (EU) 2026/1560, formerly VSME) is the format those requests are meant to stay within. This app takes a company through the Basic Module, disclosures B1 to B11:
 
 1. **Sign up** and add the company.
-2. **Enter the data** in eleven short forms. Dutch number formats such as `2.400.000` and `420,5` are understood.
+2. **Enter the data** in eleven short forms. Dutch number formats such as `2.400.000` and `420,5` are understood. For B3, a **calculator** turns kWh, m³, litres and GJ from the energy bills into MWh and Scope 1 and 2 emissions, showing the factor behind each line.
 3. **See what is missing and what does not add up**: completeness per disclosure, consistency checks, and derived values such as GHG intensity and the renewable share, calculated in code rather than by the model.
 4. **Draft each section with AI**, in English or Dutch, streamed word by word. The model only sees that company's data, and any number in the draft that is not in the data is flagged.
 5. **Check the data with an AI review agent** that reads the disclosures through tools, recalculates sums and flags problems.
@@ -136,7 +136,7 @@ TEST_DATABASE_URL=postgresql+psycopg://user@host/db pytest  # the same suite on 
 ruff check .
 ```
 
-32 tests, without an API key: a scripted stand-in for the LLM drives streaming, the cache, the number check, quotas, rate limits, refunds on failure, the review agent's tool loop, Dutch drafts and the HTMX pages. Stripe webhooks are tested with signed, tampered, replayed and duplicate events. The EFRAG export is checked for structure (formulas, dropdowns and named ranges untouched) and, where LibreOffice is installed, for the template's own calculations. CI runs the suite on Python 3.12 and 3.13, against PostgreSQL 16, and the LibreOffice check.
+37 tests, without an API key: a scripted stand-in for the LLM drives streaming, the cache, the number check, quotas, rate limits, refunds on failure, the review agent's tool loop, Dutch drafts and the HTMX pages. Stripe webhooks are tested with signed, tampered, replayed and duplicate events. The EFRAG export is checked for structure (formulas, dropdowns and named ranges untouched) and, where LibreOffice is installed, for the template's own calculations. CI runs the suite on Python 3.12 and 3.13, against PostgreSQL 16, and the LibreOffice check.
 
 ## Trade-offs and what I would change
 
@@ -148,6 +148,7 @@ ruff check .
 
 ## Limits
 
+* The energy calculator only knows the Dutch factors for 2025 and says so when a report covers another country or year. It uses direct (TTW) emissions and the average grid and heat-network factors; add newer or other lists in [`app/emissions.py`](app/emissions.py).
 * Stripe runs in test mode; live payments also need VAT handling, invoices and terms of service.
 * No email verification or password reset yet.
 * Cookie sessions rely on `SameSite=Lax` against cross-site form posts; add CSRF tokens before exposing forms to third-party embeds.
@@ -163,6 +164,7 @@ ruff check .
 
 ## Sources
 
+* Emission factors for 2025: [co2emissiefactoren.nl](https://co2emissiefactoren.nl) (natural gas 1.779 kg CO2e per Nm³, diesel B7 2.462 and petrol E10 2.139 per litre, electricity of unknown origin 0.220 per kWh, average heat network 31.95 per GJ, all TTW). Heating values: natural gas 31.65 MJ per Nm³ from the [Netherlands list of fuels, January 2026](https://english.rvo.nl/sites/default/files/2026-06/the-Netherlands-list-of-fuels-January-2026.pdf); diesel 36.0 and petrol 31.4 MJ per litre from the notes in the [2024 factor list](https://www.co2emissiefactoren.nl/wp-content/uploads/2024/03/CO2emissiefactoren-2024-2015-dd-20-3-2024.pdf)
 * [EFRAG: VS Digital Template and XBRL Taxonomy](https://www.efrag.org/en/vs-digital-template-and-xbrl-taxonomy) and the [Digital-Template-to-XBRL converter](https://github.com/EFRAG-EU/Digital-Template-to-XBRL-Converter) (MIT)
 * [Ondernemersplein: CSRD voor mkb-bedrijven](https://ondernemersplein.overheid.nl/duurzaam-ondernemen/duurzame-bedrijfsvoering/csrd-voor-mkb-bedrijven-dit-moet-u-weten/) (value-chain cap) and [Accountancy Vanmorgen on the NVB ESG Data project](https://www.accountancyvanmorgen.nl/?p=135005)
 * [Stripe: usage-based billing for AI companies](https://stripe.com/resources/more/ai-companies-and-usage-based-billing)

@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
-from .. import vsme
+from .. import emissions, vsme
 from ..config import settings
 from ..gateway import COOKIE, create_token, get_db, limit_api, optional_user, web_user
 from ..llm import LLMConfigError
@@ -45,6 +45,9 @@ def card(report: Report, code: str, drafts: dict, errors: dict | None = None, op
         "draft": drafts.get(disclosure.code),
         "errors": errors or {},
         "opened": opened,
+        "carriers": emissions.CARRIERS,
+        "factor_year": emissions.FACTOR_YEAR,
+        "factor_source": emissions.FACTOR_SOURCE,
     }
 
 
@@ -179,6 +182,27 @@ async def save_card(report_id: int, code: str, request: Request, user: User = De
         oob=True,
         overall=reports.overall_completeness(report),
         checks=reports.rule_checks(report),
+    )
+
+
+@router.post("/reports/{report_id}/energy-calculator", response_class=HTMLResponse)
+async def energy_calculator(report_id: int, request: Request, user: User = Depends(web_user), db: Session = Depends(get_db)):
+    """Bills to MWh and tCO2e. Shows the result; the user decides whether to use and save it."""
+    report = owned_report(db, user, report_id)
+    form = await request.form()
+    quantities, errors = {}, []
+    for carrier in emissions.CARRIERS:
+        value, error = reports.parse_value(vsme.Field(carrier.key, carrier.label), str(form.get(carrier.key) or ""))
+        if error:
+            errors.append(error)
+        elif value is not None:
+            quantities[carrier.key] = float(value)
+    if not errors and not quantities:
+        errors.append("Fill in at least one quantity.")
+    return render(
+        request, "_calculator.html", user, report=report, error="; ".join(errors),
+        result=None if errors else emissions.calculate(quantities), fmt=reports.format_number,
+        factor_year=emissions.FACTOR_YEAR, factor_country=emissions.FACTOR_COUNTRY,
     )
 
 
