@@ -112,7 +112,7 @@ The Pro button then opens Stripe Checkout; pay with a test card and the webhook 
 
 ### Choose a model
 
-`LLM_PROVIDER=anthropic` (default, `claude-sonnet-5-5`), `openai` (`gpt-5-mini`) or `ollama` (free and local, `qwen2.5:7b`), with `LLM_MODEL` to override.
+`LLM_PROVIDER=anthropic` (default, `claude-sonnet-5-5`), `openai` (`gpt-5-mini`) or `ollama` (free and local, `qwen2.5:7b`), with `LLM_MODEL` to override. Start Ollama with `OLLAMA_CONTEXT_LENGTH=16384 ollama serve`: by default it reads 4,096 tokens and silently drops the rest, and the review agent sends more.
 
 ## Use the API
 
