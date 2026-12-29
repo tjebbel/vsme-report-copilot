@@ -9,9 +9,11 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ..gateway import hash_password, limit_account, verify_login
+from ..config import settings
+from ..gateway import create_reset_token, hash_password, limit_account, user_from_token, verify_login
 from ..models import UsageEvent, User
-from . import billing, payments, reports
+from . import billing, payments, reports, sharing
+from .mail import Mailer
 
 EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 MIN_PASSWORD, MAX_PASSWORD = 10, 200  # the maximum keeps a megabyte of "password" away from the hasher
@@ -59,6 +61,35 @@ def change_password(request: Request, db: Session, user: User, current: str, new
     db.commit()
 
 
+def reset_mail(request: Request, db: Session, email: str) -> tuple[str, str, str] | None:
+    """(address, subject, text) of a reset mail, or None when there is no such account. The caller answers the
+    same either way, and sends the mail after the response, so neither words nor timing give it away."""
+    limit_account(request, email)
+    user = db.scalar(select(User).where(User.email == email.strip().lower()))
+    if user is None:
+        return None
+    link = f"{settings.public_base_url}/reset/{create_reset_token(user)}"
+    return user.email, "Choose a new password", (
+        f"Someone asked for a new password for your VSME Report Copilot account.\n\nChoose one within 30 minutes:\n{link}\n\n"
+        "Was it not you? Then ignore this mail; your password stays as it is.\n"
+    )
+
+
+def can_reset() -> bool:
+    return Mailer.from_env() is not None
+
+
+def reset_password(db: Session, token: str, new: str) -> User | None:
+    """Set a new password with a link from the mail. None when the link is wrong, too old or already used."""
+    user = user_from_token(db, token, use="reset")
+    if user is None:
+        return None
+    check_password_rules(new)
+    user.password_hash = hash_password(new)
+    db.commit()
+    return user
+
+
 def delete(request: Request, db: Session, user: User, password: str) -> None:
     """Remove the account with its companies, reports, drafts and usage history."""
     confirm_password(request, user, password)
@@ -85,6 +116,11 @@ def export(db: Session, user: User) -> dict:
                         "year": report.year,
                         "language": report.language,
                         "datapoints": reports.values(report),
+                        "share_links": [
+                            {"recipient": s.recipient, "created_at": s.created_at.isoformat(), "expires_at": s.expires_at.isoformat(),
+                             "open": sharing.is_open(s), "visits": s.visits}
+                            for s in sorted(report.share_links, key=lambda s: s.id)
+                        ],
                         "drafts": [
                             {"disclosure": d.disclosure, "text": d.text, "model": d.model, "created_at": d.created_at.isoformat()}
                             for d in sorted(report.drafts, key=lambda d: d.id)

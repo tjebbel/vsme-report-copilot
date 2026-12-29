@@ -59,3 +59,11 @@ details.danger summary { font-size: 0.875rem; color: #6b6b6b; }
 /* HTMX's own indicator rules, here because the Content-Security-Policy forbids inline styles. */
 .htmx-indicator { opacity: 0; transition: opacity 200ms ease-in; }
 .htmx-request .htmx-indicator, .htmx-request.htmx-indicator { opacity: 1; }
+
+.scroll { overflow-x: auto; }
+input.link { min-width: 16rem; margin: 0; padding: 0.3rem 0.6rem; height: auto; font-size: 0.85rem; }
+#share td { vertical-align: middle; }
+#share .inline-form input, #share .inline-form select { margin: 0; padding: 0.3rem 0.6rem; height: auto; }
+#share .inline-form select { width: auto; flex: 0 0 auto; padding-right: 2.2rem; }
+#share .inline { display: inline; }
+td.long { white-space: pre-wrap; }

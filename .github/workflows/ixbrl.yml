@@ -1,0 +1,49 @@
+name: inline xbrl
+
+# Converts an export of the app with EFRAG's own converter and validates the result. The converter is a
+# separate program with heavy dependencies, so it has a workflow of its own.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "41 5 * * 1"
+  push:
+    branches: [main]
+    paths:
+      - app/services/efrag_template.py
+      - app/services/ixbrl.py
+      - app/services/reports.py
+      - app/data/efrag/**
+      - tests/test_ixbrl.py
+      - .github/workflows/ixbrl.yml
+
+permissions:
+  contents: read
+
+jobs:
+  convert:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: sudo apt-get update -o Acquire::Retries=3 && sudo apt-get install -o Acquire::Retries=3 -y --no-install-recommends libreoffice-calc
+      - run: pip install -e ".[dev]"
+      - name: Install EFRAG's converter in an environment of its own
+        run: |
+          git clone -q https://github.com/EFRAG-EU/Digital-Template-to-XBRL-Converter.git ../converter
+          git -C ../converter checkout -q ce7349554f00d0a0ac357e519e53828f41c6ccac
+          python -m venv ../converter/.venv
+          ../converter/.venv/bin/pip install -q ../converter
+      - run: pytest -q -s tests/test_ixbrl.py
+        env:
+          IXBRL_CONVERTER: ../converter
+      - run: python scripts/convert_sample.py sample-report
+        env:
+          IXBRL_CONVERTER: ../converter
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sample-report
+          path: sample-report/

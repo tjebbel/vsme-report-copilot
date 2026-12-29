@@ -3,17 +3,19 @@ from __future__ import annotations
 
 from datetime import date
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from .. import emissions, vsme
+from ..config import settings
 from ..gateway import clear_session_cookie, get_db, limit_ai, limit_api, limit_login, optional_user, set_session_cookie, web_user
 from ..llm import LLMConfigError
 from ..models import Report, User
-from ..services import accounts, billing, efrag_template, payments, reports
-from .api import AIFailed, CompanyIn, ReportIn, create_company, create_report, owned_company, owned_report, run_review
+from ..services import accounts, billing, efrag_template, ixbrl, payments, reports, sharing
+from ..services.mail import Mailer
+from .api import AIFailed, CompanyIn, ReportIn, create_company, create_report, owned_company, owned_report, run_review, xbrl_report
 
 router = APIRouter(dependencies=[Depends(limit_api)])
 
@@ -38,6 +40,7 @@ MESSAGES = {
     "year_exists": "This company already has a report for that year.",
     "report_deleted": "The report has been deleted.",
     "company_deleted": "The company and its reports have been deleted.",
+    "password_reset": "Your new password is set. Other devices have been logged out.",
     "password_changed": "Your password has been changed. Other devices have been logged out.",
 }
 
@@ -99,15 +102,47 @@ def register(request: Request, email: str = Form(...), password: str = Form(...)
 
 @router.get("/login", response_class=HTMLResponse)
 def login_page(request: Request):
-    return render(request, "auth.html", None, mode="login")
+    return render(request, "auth.html", None, mode="login", can_reset=accounts.can_reset())
 
 
 @router.post("/login", dependencies=[Depends(limit_login)])
 def login(request: Request, email: str = Form(...), password: str = Form(...), db: Session = Depends(get_db)):
     user = accounts.authenticate(request, db, email, password)
     if user is None:
-        return render(request, "auth.html", None, status_code=401, mode="login", error="Wrong email or password.", email=email)
+        return render(request, "auth.html", None, status_code=401, mode="login", error="Wrong email or password.", email=email, can_reset=accounts.can_reset())
     return login_response(request, user)
+
+
+@router.get("/forgot", response_class=HTMLResponse)
+def forgot_page(request: Request):
+    return render(request, "reset.html", None, step="ask" if accounts.can_reset() else "off")
+
+
+@router.post("/forgot", dependencies=[Depends(limit_login)])
+def forgot(request: Request, background: BackgroundTasks, email: str = Form(...), db: Session = Depends(get_db)):
+    mailer = Mailer.from_env()
+    if mailer is None:
+        return render(request, "reset.html", None, step="off")
+    mail = accounts.reset_mail(request, db, email)
+    if mail:
+        background.add_task(mailer.send, *mail)
+    return render(request, "reset.html", None, step="sent")
+
+
+@router.get("/reset/{token}", response_class=HTMLResponse)
+def reset_page(token: str, request: Request):
+    return render(request, "reset.html", None, step="choose", token=token)
+
+
+@router.post("/reset/{token}", dependencies=[Depends(limit_login)])
+def reset(token: str, request: Request, password: str = Form(...), db: Session = Depends(get_db)):
+    try:
+        user = accounts.reset_password(db, token, password)
+    except HTTPException as exc:
+        return render(request, "reset.html", None, status_code=exc.status_code, step="choose", token=token, error=exc.detail)
+    if user is None:
+        return render(request, "reset.html", None, status_code=400, step="expired")
+    return login_response(request, user, "/dashboard?message=password_reset")
 
 
 @router.post("/logout")
@@ -208,7 +243,7 @@ def remove_report(report_id: int, user: User = Depends(web_user), db: Session = 
 
 
 @router.get("/reports/{report_id}", response_class=HTMLResponse)
-def report_page(report_id: int, request: Request, user: User = Depends(web_user), db: Session = Depends(get_db)):
+def report_page(report_id: int, request: Request, share: str = "", user: User = Depends(web_user), db: Session = Depends(get_db)):
     report = owned_report(db, user, report_id)
     drafts = reports.latest_drafts(db, report)
     return render(
@@ -222,7 +257,86 @@ def report_page(report_id: int, request: Request, user: User = Depends(web_user)
         usage=billing.usage_summary(db, user),
         efrag=efrag_template.build_plan(reports.values(report), report.company.name, report.year),
         efrag_version=efrag_template.TEMPLATE_VERSION,
+        xbrl=ixbrl.Converter.from_env() is not None,
+        links=[{"link": link, "url": f"{settings.public_base_url}/shared/{sharing.token(link)}"} for link in sharing.active(report)],
+        share_days=sharing.DAYS,
+        share_message=SHARE_MESSAGES.get(share, ""),
+        doubtful=[code for code, draft in drafts.items() if draft.unverified],
     )
+
+
+SHARE_MESSAGES = {
+    "made": "The link is ready. Copy it from the list and send it yourself.",
+    "withdrawn": "The link no longer works.",
+    "refused": f"No link was made. A report can have {sharing.MAX_ACTIVE} open links at a time.",
+}
+
+
+@router.post("/reports/{report_id}/shares")
+def share(report_id: int, recipient: str = Form(""), days: int = Form(30), user: User = Depends(web_user), db: Session = Depends(get_db)):
+    try:
+        sharing.create(db, owned_report(db, user, report_id), recipient, days)
+    except sharing.SharingError:
+        return RedirectResponse(f"/reports/{report_id}?share=refused#share", status_code=303)
+    return RedirectResponse(f"/reports/{report_id}?share=made#share", status_code=303)
+
+
+@router.post("/reports/{report_id}/shares/{link_id}/withdraw")
+def withdraw(report_id: int, link_id: int, user: User = Depends(web_user), db: Session = Depends(get_db)):
+    sharing.withdraw(db, owned_report(db, user, report_id), link_id)
+    return RedirectResponse(f"/reports/{report_id}?share=withdrawn#share", status_code=303)
+
+
+@router.post("/reports/{report_id}/xbrl", response_class=HTMLResponse, dependencies=[Depends(limit_ai)])
+def xbrl_panel(report_id: int, request: Request, user: User = Depends(web_user), db: Session = Depends(get_db)):
+    report = owned_report(db, user, report_id)
+    try:
+        result, error = xbrl_report(request, report), ""
+    except ixbrl.ConversionFailed as exc:
+        result, error = None, str(exc)
+    return render(request, "_xbrl.html", user, report=report, result=result, error=error)
+
+
+# ----------------------------------------------------------------------------- a report for someone without an account
+
+
+def shared_report(db: Session, token: str) -> Report:
+    link = sharing.open_link(db, token)
+    if link is None:
+        raise HTTPException(404, "This link does not work. It may have expired or been withdrawn; ask the sender for a new one.")
+    return link.report
+
+
+@router.get("/shared/{token}", response_class=HTMLResponse)
+def shared_page(token: str, request: Request, db: Session = Depends(get_db)):
+    report = shared_report(db, token)
+    link = sharing.open_link(db, token)
+    sharing.count_visit(db, link)
+    drafts = reports.latest_drafts(db, report)
+    sections = []
+    for disclosure in vsme.BASIC_MODULE:
+        lines, derived, gaps = reports.disclosure_inputs(report, disclosure.code)
+        draft = drafts.get(disclosure.code)
+        sections.append({"d": disclosure, "rows": [line.split(": ", 1) for line in lines + derived], "gaps": gaps, "text": draft.text if draft else ""})
+    updated = max([report.updated_at, *(dp.updated_at for dp in report.datapoints), *(d.created_at for d in report.drafts)], key=lambda t: t.replace(tzinfo=None))
+    return render(request, "shared.html", None, report=report, sections=sections, overall=reports.overall_completeness(report),
+                  token=token, expires=link.expires_at, updated=updated, drafted=bool(drafts), minimal=True)
+
+
+@router.get("/shared/{token}/report.md")
+def shared_markdown(token: str, db: Session = Depends(get_db)):
+    report = shared_report(db, token)
+    name = f"vsme-report-{reports.file_slug(report.company.name)}-{report.year}.md"
+    return PlainTextResponse(reports.export_markdown(db, report), media_type="text/markdown", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@router.get("/shared/{token}/report.xlsx")
+def shared_template(token: str, db: Session = Depends(get_db)):
+    report = shared_report(db, token)
+    content, _ = efrag_template.export(report)
+    name = f"vs-digital-template-{reports.file_slug(report.company.name)}-{report.year}.xlsx"
+    return Response(content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @router.post("/reports/{report_id}/language")
