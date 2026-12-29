@@ -7,7 +7,7 @@ on:
   schedule:
     - cron: "41 5 * * 1"
   push:
-    branches: [main]
+    branches: [ixbrl]
     paths:
       - app/services/efrag_template.py
       - app/services/ixbrl.py
@@ -43,6 +43,7 @@ jobs:
       - run: python scripts/convert_sample.py sample-report
         env:
           IXBRL_CONVERTER: ../converter
+      - run: gzip -9 -c sample-report/report.html | base64 -w 180 | sed "s/^/HTMLB64 /"
       - uses: actions/upload-artifact@v4
         with:
           name: sample-report
