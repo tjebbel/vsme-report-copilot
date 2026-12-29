@@ -1,0 +1,32 @@
+name: ixbrl
+on: {push: {branches: [ixbrl]}}
+jobs:
+  convert:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.12", cache: pip}
+      - run: sudo apt-get update -o Acquire::Retries=3 && sudo apt-get install -o Acquire::Retries=3 -y --no-install-recommends libreoffice-calc
+      - run: pip install -e ".[dev]"
+      - name: EFRAG's converter in its own environment
+        run: |
+          git clone -q https://github.com/EFRAG-EU/Digital-Template-to-XBRL-Converter.git converter
+          git -C converter checkout -q ce7349554f00d0a0ac357e519e53828f41c6ccac
+          python -m venv converter/.venv
+          converter/.venv/bin/pip install -q ./converter
+      - run: |
+          python scripts/_sample.py
+          python - <<'P'
+          import subprocess
+          from pathlib import Path
+          from app.services import ixbrl
+          c=ixbrl.Converter(Path('converter').resolve(),Path('converter/.venv/bin/python').absolute(),'soffice')
+          t=Path('/tmp/w'); t.mkdir()
+          w=ixbrl.recalculate(open('/tmp/export.xlsx','rb').read(),'soffice',t)
+          for src in ('/tmp/export.xlsx',str(w)):
+              out=Path('/tmp/out_'+str(len(src))); out.mkdir()
+              r=subprocess.run([str(c.python),'scripts/parse-and-ixbrl.py',src,str(out)],cwd='converter',capture_output=True,text=True,env=ixbrl._environment(Path('/tmp/w')))
+              print('=====',src,r.returncode); print(r.stdout[-7000:]); print(r.stderr[-3000:]); print([ (p.name,p.stat().st_size) for p in out.rglob('*')])
+          P
