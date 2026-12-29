@@ -25,21 +25,26 @@ os.environ.pop("REDIS_URL", None)
 
 COMPANY = {"name": "Bakkerij De Korenschoof (fictional)", "sector": "Bakery", "country": "Netherlands"}
 YEAR = 2026
-INPUTS: dict[str, dict[str, str]] = {
+UTRECHT = {"postal_code": "0000 AA", "city": "Utrecht", "country": "Netherlands"}
+INPUTS: dict[str, dict[str, str | list[dict[str, str]]]] = {
     "B1": {"reporting_option": "A: Basic Module", "basis": "Individual", "legal_form": "BV", "nace_code": "C10.71",
            "balance_sheet_total_eur": "850000", "turnover_eur": "2400000", "employees": "24", "country": "Netherlands",
-           "sites": "Utrecht (bakery and shop), Zeist (shop)"},
-    "B2": {"has_measures": "true", "measures": "Energy: LED lighting and heat recovery on the ovens since 2025. Waste: unsold bread goes to a food bank and to animal feed.",
+           "sites": [{"address": "Voorbeeldstraat 1", **UTRECHT}, {"address": "Voorbeeldlaan 2", **UTRECHT, "city": "Zeist"}]},
+    "B2": {"has_measures": "true", "measures": [{"topic": "Climate change", "description": "LED lighting and heat recovery on the ovens since 2025."},
+                                                  {"topic": "Circular economy and Resource Use", "description": "Unsold bread goes to a food bank and to animal feed."}],
            "policies_public": "false", "targets": "20% less gas per kilogram of bread by 2028 compared with 2024."},
     "B3": {"electricity_mwh": "180", "electricity_renewable_mwh": "60", "fuels_mwh": "420.5", "scope1_tco2e": "76", "scope2_location_tco2e": "54"},
     "B4": {"pollution_reporting_required": "false"},
-    "B5": {"sensitive_sites": "0"},
-    "B6": {"water_withdrawal_m3": "1350"},
+    "B5": {"has_sensitive_sites": "false"},
+    "B6": {"water_withdrawal_m3": "1350", "water_intensive": "false"},
     "B7": {"circular_practices": "Unsold bread is donated or sold as animal feed; flour sacks are returned to the mill.",
-           "waste_hazardous_t": "0.2", "waste_non_hazardous_t": "31", "waste_recycled_t": "22"},
-    "B8": {"employees_permanent": "20", "employees_temporary": "3", "employees_female": "11", "employees_male": "13", "turnover_rate_pct": "12.5"},
-    "B9": {"recordable_accidents": "1", "fatalities": "0"},
-    "B10": {"minimum_wage_met": "true", "gender_pay_gap_pct": "4", "collective_bargaining_pct": "100", "training_hours_female": "14", "training_hours_male": "12"},
+           "waste": [{"type": "20 01 08", "amount": "14", "unit": "tonnes", "recycled_pct": "100", "reuse_pct": "0"},
+                     {"type": "15 01 01", "amount": "8", "unit": "tonnes", "recycled_pct": "100", "reuse_pct": "0"},
+                     {"type": "20 03 01", "amount": "9", "unit": "tonnes", "recycled_pct": "0", "reuse_pct": "0"},
+                     {"type": "20 01 21", "amount": "0.2", "unit": "tonnes", "recycled_pct": "0", "reuse_pct": "0"}]},
+    "B8": {"employees_permanent": "20", "employees_temporary": "3", "employees_female": "11", "employees_male": "13"},
+    "B9": {"recordable_accidents": "1", "accident_rate_basis": "100", "fatalities": "0"},
+    "B10": {"minimum_wage_met": "true", "pay_gap_required": "false", "employees_covered": "24", "training_hours": "310"},
     "B11": {"convictions": "0", "fines_eur": "0"},
 }
 DRAFT = ["B1", "B2", "B3", "B6", "B7", "B8", "B9", "B10"]
@@ -62,6 +67,8 @@ def record(llm_factory: Callable | None = None, out: Path = ROOT / "demo" / "rec
             for code, values in INPUTS.items():
                 response = client.put(f"/api/reports/{rid}/disclosures/{code}", json={"values": values}, headers=auth)
                 response.raise_for_status()
+                if errors := response.json()["errors"]:
+                    raise SystemExit(f"{code}: {errors}")
 
             drafts = {}
             for code in DRAFT:

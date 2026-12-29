@@ -22,7 +22,7 @@ def test_draft_streams_tokens_then_done_and_is_metered(client, auth, report_id, 
     assert len(tokens) > 3 and "".join(tokens) == text
     assert stream[-1]["type"] == "done" and stream[-1]["cached"] is False and stream[-1]["unverified"] == []
     prompt = llm.calls[-1][1][0].content
-    assert "GHG intensity: 54.17 tCO2e per million EUR turnover" in prompt and "Scope 1 emissions: 76 tCO2e" in prompt
+    assert "the standard does not ask for it): 54.17 tCO2e per million EUR turnover" in prompt and "Scope 1 emissions: 76 tCO2e" in prompt
     assert "Turnover (from B1): 2,400,000 EUR" in prompt  # context the intensity is based on
     report = client.get(f"/api/reports/{report_id}", headers=auth).json()
     assert report["drafts"]["B3"]["text"].startswith("In 2026 the company used 600.5 MWh")

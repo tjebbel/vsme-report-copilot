@@ -11,6 +11,9 @@ on:
     paths:
       - app/services/efrag_template.py
       - app/services/ixbrl.py
+      - app/services/template_lists.py
+      - app/vsme.py
+      - scripts/convert_sample.py
       - app/services/reports.py
       - app/data/efrag/**
       - tests/test_ixbrl.py

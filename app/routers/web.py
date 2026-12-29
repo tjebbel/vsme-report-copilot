@@ -13,7 +13,7 @@ from ..config import settings
 from ..gateway import clear_session_cookie, get_db, limit_ai, limit_api, limit_login, optional_user, set_session_cookie, web_user
 from ..llm import LLMConfigError
 from ..models import Report, User
-from ..services import accounts, billing, efrag_template, ixbrl, payments, reports, sharing
+from ..services import accounts, billing, efrag_template, ixbrl, payments, reports, sharing, template_lists
 from ..services.mail import Mailer
 from .api import AIFailed, CompanyIn, ReportIn, create_company, create_report, owned_company, owned_report, run_review, xbrl_report
 
@@ -59,6 +59,11 @@ def card(report: Report, code: str, drafts: dict, saved: reports.Saved | None = 
     errors, notes = (saved.errors, saved.notes) if saved else ({}, {})
     values = {f.key: report_values.get(f"{disclosure.code}.{f.key}", "") for f in disclosure.fields}
     values |= {key: (form or {}).get(key, "") for key in errors}  # a refused entry stays in the form, to correct it
+    tables = {}
+    for field in disclosure.fields:
+        if field.kind == "table":
+            filled_in = reports.typed_rows(field, form or {}) if field.key in errors else reports.rows(report_values, f"{disclosure.code}.{field.key}")
+            tables[field.key] = filled_in[: vsme.MAX_ROWS] + [{}] * max(1, 2 - len(filled_in))  # always room for one more, also without JavaScript
     required_keys = {f.key for f in reports.required_fields(disclosure, employees)}
     return {
         "d": disclosure,
@@ -66,6 +71,8 @@ def card(report: Report, code: str, drafts: dict, saved: reports.Saved | None = 
         "required": required,
         "required_keys": required_keys,
         "values": values,
+        "tables": tables,
+        "waste_name": template_lists.waste_name,
         "draft": drafts.get(disclosure.code),
         "errors": errors,
         "notes": notes,
@@ -368,6 +375,20 @@ async def save_card(report_id: int, code: str, request: Request, user: User = De
         overall=reports.overall_completeness(report),
         checks=reports.rule_checks(report),
     )
+
+
+@router.get("/lists/{name}", response_class=HTMLResponse)
+def suggestions(name: str, request: Request, user: User = Depends(web_user)):
+    """Options for the text boxes that only take a value from an official list."""
+    if name == "waste":
+        options = [(code, full.strip().split(" - ", 1)[-1]) for code, (full, _) in template_lists.wastes().items()]
+    elif name == "countries":
+        options = [(country, "") for country in template_lists.enumeration("enum_ListCountriesName")]
+    else:
+        raise HTTPException(404, "No such list")
+    response = render(request, "_options.html", user, options=options)
+    response.headers["Cache-Control"] = "private, max-age=86400"
+    return response
 
 
 @router.post("/reports/{report_id}/energy-calculator", response_class=HTMLResponse)

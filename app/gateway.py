@@ -139,26 +139,37 @@ class RateLimited(Exception):
         self.retry_after = retry_after
 
 
+def _check(before: int, now: int, limit: int, moment: float) -> None:
+    """A sliding minute: the last window counts for the part of it that is still within the past 60 seconds.
+
+    With fixed windows alone, someone who starts at the end of a minute gets twice the limit in a few seconds.
+    """
+    passed = moment % 60
+    if now + before * (60 - passed) / 60 > limit:
+        raise RateLimited(max(1, 60 - int(passed)))
+
+
 class MemoryRateLimiter:
-    """Fixed one-minute windows per key, in process memory (one app instance)."""
+    """Counts per key and minute, in process memory (one app instance)."""
 
     def __init__(self) -> None:
         self._counts: dict[tuple[str, int], int] = {}
         self._lock = threading.Lock()
 
     def hit(self, key: str, limit: int) -> None:
-        window = int(time.time() // 60)
+        moment = time.time()
+        window = int(moment // 60)
         with self._lock:
             count = self._counts.get((key, window), 0) + 1
             self._counts[(key, window)] = count
+            before = self._counts.get((key, window - 1), 0)
             if len(self._counts) > 10_000:
-                self._counts = {k: v for k, v in self._counts.items() if k[1] == window}
-        if count > limit:
-            raise RateLimited(60 - int(time.time() % 60))
+                self._counts = {k: v for k, v in self._counts.items() if k[1] >= window - 1}
+        _check(before, count, limit, moment)
 
 
 class RedisRateLimiter:
-    """The same windows in Redis, shared by every app instance."""
+    """The same counts in Redis, shared by every app instance."""
 
     def __init__(self, url: str):
         import redis
@@ -166,14 +177,15 @@ class RedisRateLimiter:
         self._redis = redis.Redis.from_url(url)
 
     def hit(self, key: str, limit: int) -> None:
-        window = int(time.time() // 60)
+        moment = time.time()
+        window = int(moment // 60)
         name = f"rl:{key}:{window}"
         pipe = self._redis.pipeline()
         pipe.incr(name)
-        pipe.expire(name, 120)
-        count, _ = pipe.execute()
-        if count > limit:
-            raise RateLimited(60 - int(time.time() % 60))
+        pipe.expire(name, 180)
+        pipe.get(f"rl:{key}:{window - 1}")
+        count, _, before = pipe.execute()
+        _check(int(before or 0), count, limit, moment)
 
 
 def make_limiter():

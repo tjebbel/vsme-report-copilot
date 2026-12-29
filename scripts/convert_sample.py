@@ -9,10 +9,12 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 
 
 def main() -> int:
+    from record_demo import COMPANY, INPUTS, YEAR
+
     from app import vsme
     from app.services import efrag_template, ixbrl, reports
 
@@ -20,14 +22,21 @@ def main() -> int:
     if converter is None:
         print("Set IXBRL_CONVERTER to a checkout of EFRAG's converter; see app/services/ixbrl.py.", file=sys.stderr)
         return 2
-    inputs = json.loads((ROOT / "demo" / "recording.json").read_text())["inputs"]
     values = {}
-    for code, typed in inputs.items():
+    for code, typed in INPUTS.items():
         fields = {f.key: f for f in vsme.get(code).fields}
-        values |= {f"{code}.{key}": reports.parse_value(fields[key], raw)[0] for key, raw in typed.items()}
+        for key, raw in typed.items():
+            if isinstance(raw, list):
+                table, error, _ = reports.read_rows(fields[key], raw, [])
+                value = json.dumps(table)
+            else:
+                value, error = reports.parse_value(fields[key], raw)
+            if error:
+                raise SystemExit(f"{code}.{key}: {error}")
+            values[f"{code}.{key}"] = value
     values |= {"B1.identifier_scheme": "LEI", "B1.identifier": "9999EXAMPLEBAKERY020", "B1.compliance_statement": "This report follows the Basic Module of the Voluntary Standard.",
                "B1.employee_counting": "At the end of the reporting period"}
-    plan = efrag_template.build_plan(values, "Bakkerij De Korenschoof (fictional)", 2026)
+    plan = efrag_template.build_plan(values, COMPANY["name"], YEAR)
     result = ixbrl.convert(converter, efrag_template.fill(efrag_template.TEMPLATE, plan.cells))
     out = Path(sys.argv[1] if len(sys.argv) > 1 else "sample-report")
     out.mkdir(parents=True, exist_ok=True)

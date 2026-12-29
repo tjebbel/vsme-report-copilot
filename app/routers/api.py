@@ -51,9 +51,13 @@ class ReportIn(BaseModel):
     year: int = Field(ge=2020, le=2100)
 
 
+Scalar = str | int | float | bool | None
+
+
 class DisclosureIn(BaseModel):
     # Text is read the way a person types it (Dutch or English notation); JSON numbers are taken as they are.
-    values: dict[str, str | int | float | bool | None]
+    # A table, such as the waste in B7, is a list with one object per row.
+    values: dict[str, Scalar | list[dict[str, Scalar]]]
 
 
 class PlanIn(BaseModel):
@@ -107,7 +111,7 @@ def report_view(db: Session, report: Report) -> dict:
         "year": report.year,
         "completeness_pct": reports.overall_completeness(report),
         "completeness": {code: {"filled": f, "required": t} for code, (f, t) in reports.completeness(report).items()},
-        "datapoints": reports.values(report),
+        "datapoints": reports.data(report),
         "derived": {k: {"label": m.label, "value": m.value, "unit": m.unit} for k, m in reports.derived_metrics(report).items()},
         "checks": reports.rule_checks(report),
         "drafts": {code: {"id": d.id, "text": d.text, "unverified_numbers": d.unverified} for code, d in drafts.items()},
