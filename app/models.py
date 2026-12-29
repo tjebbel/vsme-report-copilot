@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from sqlalchemy import JSON, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
@@ -49,6 +49,22 @@ class Report(Base):
     company: Mapped[Company] = relationship(back_populates="reports")
     datapoints: Mapped[list[Datapoint]] = relationship(back_populates="report", cascade="all, delete-orphan")
     drafts: Mapped[list[Draft]] = relationship(back_populates="report", cascade="all, delete-orphan")
+    share_links: Mapped[list[ShareLink]] = relationship(back_populates="report", cascade="all, delete-orphan")
+
+
+class ShareLink(Base):
+    """A read-only link to one report for someone without an account (services/sharing.py)."""
+
+    __tablename__ = "share_links"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    report_id: Mapped[int] = mapped_column(ForeignKey("reports.id"), index=True)
+    recipient: Mapped[str] = mapped_column(String(100), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    withdrawn: Mapped[bool] = mapped_column(Boolean, default=False)
+    visits: Mapped[int] = mapped_column(Integer, default=0)
+    last_visit_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    report: Mapped[Report] = relationship(back_populates="share_links")
 
 
 class Datapoint(Base):

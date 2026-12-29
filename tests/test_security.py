@@ -33,6 +33,30 @@ def test_password_guessing_is_slowed_down(client, path):
     assert codes.count(401) <= settings.rate_limit_login
 
 
+def test_the_limit_holds_across_the_turn_of_the_minute(monkeypatch):
+    from app import gateway
+
+    clock = [119.0]  # one second before a new minute
+    monkeypatch.setattr(gateway.time, "time", lambda: clock[0])
+    limiter = gateway.MemoryRateLimiter()
+
+    def allowed(n: int) -> int:
+        passed = 0
+        for _ in range(n):
+            try:
+                limiter.hit("k", 10)
+                passed += 1
+            except gateway.RateLimited:
+                pass
+        return passed
+
+    assert allowed(10) == 10
+    clock[0] = 121.0
+    assert allowed(10) == 0  # with fixed windows this would be ten more
+    clock[0] = 400.0
+    assert allowed(12) == 10
+
+
 def test_unknown_accounts_take_a_password_check_too(client, monkeypatch):
     checked = []
     import app.gateway as gateway

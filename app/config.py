@@ -28,6 +28,8 @@ class Settings:
     secret_key: str = field(default_factory=_secret_key)
     cookie_secure: bool = field(default_factory=lambda: os.environ.get("COOKIE_SECURE", "false").lower() == "true")
     session_hours: int = 12
+    # the address in emailed links; never taken from the request, which the sender controls
+    public_base_url: str = field(default_factory=lambda: os.environ.get("PUBLIC_BASE_URL", "http://localhost:8000").rstrip("/"))
     # requests per minute per user (or per IP when logged out)
     rate_limit_api: int = field(default_factory=lambda: int(os.environ.get("RATE_LIMIT_API", "120")))
     # password guesses and sign-ups per minute, per IP address and per account

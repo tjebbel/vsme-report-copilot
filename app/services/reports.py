@@ -275,11 +275,19 @@ def rule_checks(report: Report) -> list[str]:
     if (number(v, "B3.electricity_mwh") or 0) > 0 and number(v, "B3.scope2_location_tco2e") == 0:
         issues.append("B3: location-based Scope 2 is zero although electricity is used; it uses the grid average, also with a green contract.")
     issues += unit_checks(v)
+    if v.get("B1.identifier_scheme") == "LEI" and "B1.identifier" in v and not valid_lei(v["B1.identifier"]):
+        issues.append("B1: the LEI is not valid. It has 20 characters, and its last two check the rest; compare it with your registration.")
     for key, label in (("B8.turnover_rate_pct", "Employee turnover rate"), ("B10.collective_bargaining_pct", "Collective bargaining coverage")):
         value = number(v, key)
         if value is not None and value > 100:
             issues.append(f"{key.split('.')[0]}: {label} is above 100%.")
     return issues
+
+
+def valid_lei(code: str) -> bool:
+    """ISO 17442: 18 characters and two check digits, modulo 97 over the letters as numbers (A = 10)."""
+    code = code.replace(" ", "").upper()
+    return re.fullmatch(r"[A-Z0-9]{18}\d{2}", code) is not None and int("".join(str(int(ch, 36)) for ch in code)) % 97 == 1
 
 
 # Emissions per MWh that no common fuel or European grid reaches. For comparison: the calculator's own

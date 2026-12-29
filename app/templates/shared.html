@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block head %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+{% block title %}{{ report.company.name }} {{ report.year }} · sustainability report{% endblock %}
+{% block content %}
+<hgroup>
+  <h2>{{ report.company.name }}: sustainability report {{ report.year }}</h2>
+  <p>Basic Module of the EU Voluntary Standard (VSME) · {{ report.company.country }}{% if report.company.sector %} · {{ report.company.sector }}{% endif %}</p>
+</hgroup>
+<p class="notice">The company shares this report with you. It covers {{ overall }}% of the required datapoints and was last changed on {{ updated.strftime('%-d %B %Y') }}. The figures come from the company and have not been audited{% if drafted %}; the texts were drafted with AI assistance{% endif %}. This link works until {{ expires.strftime('%-d %B %Y') }}.</p>
+<div class="toolbar">
+  <a href="/shared/{{ token }}/report.xlsx" role="button" class="secondary outline compact">EFRAG template (.xlsx)</a>
+  <a href="/shared/{{ token }}/report.md" role="button" class="secondary outline compact">Text (Markdown)</a>
+</div>
+{% for s in sections %}
+<article>
+  <header><strong>{{ s.d.code }} {{ s.d.title }}</strong></header>
+  {% if s.text %}<div class="draft-text">{{ s.text }}</div>{% endif %}
+  {% if s.rows %}
+  <div class="scroll"><table><tbody>{% for label, value in s.rows %}<tr><th scope="row">{{ label }}</th><td class="long">{{ value }}</td></tr>{% endfor %}</tbody></table></div>
+  {% endif %}
+  {% if s.gaps %}<p><small>Not reported: {{ s.gaps|join(', ') }}.</small></p>{% elif not s.rows %}<p><small>Nothing reported.</small></p>{% endif %}
+</article>
+{% endfor %}
+{% endblock %}

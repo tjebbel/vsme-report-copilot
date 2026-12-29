@@ -29,18 +29,28 @@ class Disclosure:
     fields: tuple[Field, ...] = field(default_factory=tuple)
 
 
+# The wording of these choices is that of EFRAG's Digital Template, which only accepts its own lists.
+EMPLOYEE_COUNTING = ("At the end of the reporting period", "As an average across the reporting period")
+IDENTIFIERS = ("LEI", "EU ID", "DUNS", "PermID")
+
 BASIC_MODULE: tuple[Disclosure, ...] = (
     Disclosure("B1", "Basis for preparation", "Reporting option, scope of the report and the company profile.", (
         Field("reporting_option", "Reporting option", "choice", choices=("A: Basic Module", "B: Basic and Comprehensive Module")),
         Field("basis", "Basis of the report", "choice", choices=("Individual", "Consolidated")),
         Field("legal_form", "Legal form", "text"),
-        Field("nace_code", "NACE sector code(s)", "text", help="E.g. C10.71 for a bakery."),
+        Field("nace_code", "NACE sector code(s)", "text", help="Four digits, e.g. 10.71 for a bakery. The first four digits of a Dutch SBI code are the same."),
         Field("balance_sheet_total_eur", "Balance sheet total", unit="EUR"),
         Field("turnover_eur", "Turnover", unit="EUR"),
         Field("employees", "Number of employees", unit="headcount"),
+        Field("employee_counting", "How employees were counted", "choice", required=False, choices=EMPLOYEE_COUNTING),
         Field("country", "Country of main operations", "text"),
         Field("sites", "Sites (address or geolocation)", "text", required=False),
         Field("certifications", "Sustainability certifications or labels", "text", required=False),
+        Field("compliance_statement", "Statement of compliance", "text", required=False,
+              help="In your own words: that the report follows the Voluntary Standard, and which module. Only the company can state this."),
+        Field("identifier_scheme", "Kind of company identifier", "choice", required=False, choices=IDENTIFIERS,
+              help="An XBRL report must name the company by one of these."),
+        Field("identifier", "Company identifier", "text", required=False, help="E.g. the 20 characters of your LEI. The EU ID (EUID) is in the business register."),
     )),
     Disclosure("B2", "Practices, policies and future initiatives", "Measures for the transition to a more sustainable economy.", (
         Field("has_measures", "Has practices, policies or future initiatives", "bool"),

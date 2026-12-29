@@ -22,6 +22,7 @@ from .gateway import NotAuthenticated, RateLimited, RequestContext, make_limiter
 from .llm import LLM, get_llm
 from .services.ai import AIService
 from .services.billing import QuotaExceeded
+from .services.ixbrl import Conversions
 
 HERE = Path(__file__).resolve().parent
 
@@ -37,6 +38,7 @@ def create_app(database_url: str | None = None, llm_factory: Callable[[], LLM] |
     app.state.db.create_all()
     app.state.ai = AIService(llm_factory or get_llm)
     app.state.limiter = make_limiter()
+    app.state.conversions = Conversions()
     app.state.templates = Jinja2Templates(directory=str(HERE / "templates"))
 
     def failure(request: Request, status: int, detail: object, headers: dict | None = None) -> Response:

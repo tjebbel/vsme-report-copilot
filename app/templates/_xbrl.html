@@ -1,0 +1,12 @@
+<article class="review">
+  <strong>Inline XBRL</strong>
+  {% if error %}
+  <p class="error">{{ error }}</p>
+  {% else %}
+  <p>{% if result.valid %}EFRAG's converter made the report, and the XBRL validator found no errors.{% else %}EFRAG's converter made the report, but reported errors. Solve them before you send it.{% endif %}
+  A browser shows it as a normal page, and software can read every figure.</p>
+  {% if result.problems %}<ul>{% for problem in result.problems %}<li>{{ problem }}</li>{% endfor %}</ul>{% endif %}
+  {% if result.unfinished %}<p><small>The template marks these parts as incomplete: {{ result.unfinished|join('; ') }}. A valid file can still be an incomplete report.</small></p>{% endif %}
+  <a href="/api/reports/{{ report.id }}/export.xbrl.zip" role="button" class="compact">Download the report package (.zip)</a>
+  {% endif %}
+</article>
