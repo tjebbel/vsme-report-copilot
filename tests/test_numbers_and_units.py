@@ -75,3 +75,9 @@ def test_unit_mistakes_are_noticed():
 
 def test_file_names_are_plain_ascii():
     assert [file_slug(n) for n in ('Łódź "BV"', "Café Zoë", "株式会社", "../../etc")] == ["odz-bv", "cafe-zoe", "company", "etc"]
+
+
+def test_a_json_number_too_large_for_a_float_is_refused_not_a_crash(client, auth, report_id):
+    body = '{"values": {"employees": 1' + "0" * 400 + "}}"
+    response = client.put(f"/api/reports/{report_id}/disclosures/B1", content=body, headers={**auth, "content-type": "application/json"})
+    assert response.status_code == 200 and "too large" in response.json()["errors"]["employees"]

@@ -119,3 +119,16 @@ def test_demo_recording_script_runs_end_to_end(tmp_path):
     assert set(recording["drafts"]) == set(module.DRAFT)
     assert recording["review"]["issues"][0]["disclosure"] == "B8"
     assert "B3" in recording["export_markdown"] and (tmp_path / "recording.json").exists()
+
+
+def test_an_empty_draft_is_not_charged_stored_or_replayed(client, auth, report_id, llm):
+    llm.drafts = ["", "  \n", "The bakery reports its data as entered."]
+    for _ in range(2):  # the model returns nothing, twice
+        stream = events(draft(client, auth, report_id))
+        assert stream[-1]["type"] == "error" and "does not count" in stream[-1]["message"]
+    assert client.get("/api/billing/usage", headers=auth).json()["drafts_used"] == 0
+    assert client.get(f"/api/reports/{report_id}", headers=auth).json()["drafts"] == {}
+
+    stream = events(draft(client, auth, report_id))  # the retry reaches the model instead of a cached empty draft
+    assert stream[-1]["type"] == "done" and stream[-1]["cached"] is False and llm.streams == 3
+    assert client.get("/api/billing/usage", headers=auth).json()["drafts_used"] == 1
