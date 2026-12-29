@@ -16,9 +16,11 @@ from __future__ import annotations
 
 import io
 import re
+import unicodedata
 import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 
 from . import reports
@@ -84,6 +86,63 @@ def legal_form(raw: str) -> tuple[str, str | None]:
     return OTHER_LEGAL_FORM, raw.strip()
 
 
+def _plain(text: str) -> str:
+    letters = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
+    return " ".join(re.findall(r"[a-z0-9]+", letters))
+
+
+@lru_cache(maxsize=None)
+def enumeration(name: str, template: Path = TEMPLATE) -> tuple[str, ...]:
+    """The values of one of the template's lists. A cell outside its list is an error for the converter."""
+    with zipfile.ZipFile(template) as archive:
+        sheets, names = workbook_maps(archive)
+        sheet, ref = names[name]
+        first, last = ref.split(":")
+        (column, top), (_, bottom) = _split(first), _split(last)
+        shared = ["".join(t.text or "" for t in item.iter(f"{{{NS['m']}}}t")) for item in ET.fromstring(archive.read("xl/sharedStrings.xml"))]
+        values = []
+        for cell in ET.fromstring(archive.read(sheets[sheet])).iter(f"{{{NS['m']}}}c"):
+            cell_column, row = _split(cell.get("r", ""))
+            value = cell.find("m:v", NS)
+            if cell_column == column and top <= row <= bottom and value is not None and value.text:
+                values.append(shared[int(value.text)] if cell.get("t") == "s" else value.text)
+    return tuple(values)
+
+
+# What people type, against the template's own spelling: 'Netherlands (Kingdom of the)'.
+_COUNTRY_ALIASES = {
+    "nederland": "netherlands", "nl": "netherlands", "holland": "netherlands", "the netherlands": "netherlands", "belgie": "belgium", "be": "belgium",
+    "duitsland": "germany", "deutschland": "germany", "de": "germany", "frankrijk": "france", "fr": "france", "luxemburg": "luxembourg",
+    "czech republic": "czechia", "uk": "united kingdom of great britain and northern ireland", "united kingdom": "united kingdom of great britain and northern ireland",
+}
+
+
+def country(raw: str) -> str | None:
+    wanted = _COUNTRY_ALIASES.get(_plain(raw), _plain(raw))
+    for name in enumeration("enum_ListCountriesName"):
+        if wanted in (_plain(name), _plain(name.split("(")[0])):
+            return name
+    return None
+
+
+def nace(raw: str) -> tuple[list[str], list[str]]:
+    """(the template's names for the sector codes in a text, codes it does not know).
+
+    Reads 'C10.71', '10.71 and 47.24' and a Dutch SBI code such as '10711', whose first four digits are the
+    NACE class. Only four-digit classes count: the template refuses broader categories.
+    """
+    listed = {m.group(2): (m.group(1), name) for name in enumeration("enum_ListNACETechnicalName") if (m := re.match(r"NACE ([A-Z]) - (\d\d\.\d\d) ", name))}
+    found, unknown = [], []
+    for letter, digits in re.findall(r"\b([A-Za-z]?)[\s.]?(\d{2}\.?\d{0,3})(?![\d])", raw):
+        plain = digits.replace(".", "")
+        section, name = listed.get(f"{plain[:2]}.{plain[2:4]}", ("", ""))
+        if name and (not letter or letter.upper() == section):
+            found += [name] if name not in found else []
+        else:
+            unknown.append(letter + digits)
+    return found, unknown
+
+
 def build_plan(report_values: dict[str, str], company_name: str, year: int) -> Plan:
     """Map the copilot's Basic Module datapoints to the template's input cells."""
     plan = Plan()
@@ -100,7 +159,12 @@ def build_plan(report_values: dict[str, str], company_name: str, year: int) -> P
     plan.put("template_currency", "EUR")
     for cell, value in (("D6", year), ("D7", 1), ("D8", 1), ("D10", year), ("D11", 12), ("D12", 31)):
         plan.put(f"{GENERAL}!{cell}", value)
-    plan.to_complete.append("Entity identifier (LEI, DUNS, EU ID or PermID) at the top of General Information")
+    scheme, identifier = text("B1.identifier_scheme"), text("B1.identifier")
+    if scheme and identifier:
+        plan.put(f"{GENERAL}!D4", scheme, "B1", "Kind of company identifier")
+        plan.put(f"{GENERAL}!E4", identifier, "B1", "Company identifier")
+    else:
+        plan.to_complete.append("Entity identifier (LEI, DUNS, EU ID or PermID): fill it in under B1, or at the top of General Information")
 
     # B1 basis for preparation
     option = BASIS_FOR_PREPARATION.get(text("B1.reporting_option") or "")
@@ -115,10 +179,21 @@ def build_plan(report_values: dict[str, str], company_name: str, year: int) -> P
     if (employees := num("B1.employees")) is not None:
         plan.put("NumberOfEmployees", employees, "B1", "Number of employees")
         plan.put("TypeOfNumberOfEmployees", "Headcount")
-        plan.to_complete.append("Employee counting method (end of period or average) in General Information")
-    plan.put("CountryOfPrimaryOperationsAndLocationOfSignificantAssets", text("B1.country"), "B1", "Country of main operations")
-    if text("B1.nace_code"):
-        plan.to_complete.append("NACE sector code: pick it from the template's NACE list")
+        counting = text("B1.employee_counting")
+        plan.put("EmployeeCountingMethodology", counting, "B1", "How employees were counted")
+        if not counting:
+            plan.to_complete.append("Employee counting method (end of period or average): choose it under B1")
+    if raw := text("B1.country"):
+        name = country(raw)
+        plan.put("CountryOfPrimaryOperationsAndLocationOfSignificantAssets", name, "B1", "Country of main operations")
+        if name is None:
+            plan.to_complete.append(f"Country of main operations: '{raw[:40]}' is not in the template's list, pick it there")
+    if raw := text("B1.nace_code"):
+        sectors, unknown = nace(raw)
+        for row, sector in enumerate(sectors, start=178):
+            plan.put(f"{GENERAL}!E{row}", sector, "B1", "NACE sector")
+        if unknown or not sectors:
+            plan.to_complete.append(f"NACE sector code: {', '.join(unknown) or raw[:40]} is not a four-digit code in the template's list, pick it there")
     if text("B1.sites"):
         plan.to_complete.append("B1 list of sites: enter each site in the template's site table")
     if text("B1.certifications"):
@@ -297,7 +372,7 @@ def _force_recalc(xml: str) -> str:
 
 
 def workbook_maps(archive: zipfile.ZipFile) -> tuple[dict[str, str], dict[str, tuple[str, str]]]:
-    """Sheet name -> part path, and workbook-scoped single-cell named range -> (sheet, cell)."""
+    """Sheet name -> part path, and workbook-scoped named range -> (sheet, 'A1' or 'A1:A9')."""
     workbook = ET.fromstring(archive.read("xl/workbook.xml"))
     rels = ET.fromstring(archive.read("xl/_rels/workbook.xml.rels"))
     targets = {r.get("Id"): r.get("Target") for r in rels.findall("rel:Relationship", NS)}
@@ -310,9 +385,9 @@ def workbook_maps(archive: zipfile.ZipFile) -> tuple[dict[str, str], dict[str, t
     for name in defined if defined is not None else []:
         if name.get("localSheetId") is not None:
             continue
-        match = re.fullmatch(r"'?(.+?)'?!\$?([A-Z]{1,3})\$?(\d+)", (name.text or "").strip())
+        match = re.fullmatch(r"'?(.+?)'?!(\$?[A-Z]{1,3}\$?\d+(?::\$?[A-Z]{1,3}\$?\d+)?)", (name.text or "").strip())
         if match:
-            names[name.get("name")] = (match.group(1).replace("''", "'"), f"{match.group(2)}{match.group(3)}")
+            names[name.get("name")] = (match.group(1).replace("''", "'"), match.group(2).replace("$", ""))
     return sheets, names
 
 
