@@ -140,6 +140,11 @@ def country(raw: str) -> str | None:
     return None
 
 
+def _something(text: str | None) -> str | None:
+    """None for an empty answer and for 'none', 'geen' and the like, which describe nothing."""
+    return None if text is None or _plain(text) in ("", "none", "no", "nothing", "n a", "na", "nvt", "geen", "nee", "niet van toepassing", "not applicable") else text
+
+
 def nace(raw: str) -> tuple[list[str], list[str]]:
     """(the template's names for the sector codes in a text, codes it does not know).
 
@@ -182,8 +187,8 @@ def build_plan(report_values: dict[str, str], company_name: str, year: int) -> P
         plan.to_complete.append("Entity identifier (LEI, DUNS, EU ID or PermID): fill it in under B1, or at the top of General Information")
 
     # B1 basis for preparation
-    option = BASIS_FOR_PREPARATION.get(text("B1.reporting_option") or "")
-    plan.put("BasisForPreparation", option, "B1", "Reporting option")
+    module = BASIS_FOR_PREPARATION.get(text("B1.reporting_option") or "")
+    plan.put("BasisForPreparation", module, "B1", "Reporting option")
     plan.put("BasisForReporting", BASIS_FOR_REPORTING.get(text("B1.basis") or ""), "B1", "Basis of the report")
     if form := text("B1.legal_form"):
         option, other = legal_form(form)
@@ -211,8 +216,13 @@ def build_plan(report_values: dict[str, str], company_name: str, year: int) -> P
             plan.to_complete.append(f"NACE sector code: {', '.join(unknown) or raw[:40]} is not a four-digit code in the template's list, pick it there")
     if text("B1.sites"):
         plan.to_complete.append("B1 list of sites: enter each site in the template's site table")
-    if text("B1.certifications"):
-        plan.to_complete.append("B1 certifications or labels: copy your text into the template")
+    statement = text("B1.compliance_statement")
+    plan.put("ExplicitStatementOfCompliance", statement, "B1", "Statement of compliance")
+    if module and not statement:
+        plan.to_complete.append("Statement of compliance: write it under B1; the template asks for it and the app does not make it up")
+    if certifications := _something(text("B1.certifications")):
+        plan.put(f"{GENERAL}!E392", True)
+        plan.put("DescriptionOfSustainabilityRelatedCertificationsOrLabels", certifications, "B1", "Certifications or labels")
 
     if text("B2.measures") or text("B2.targets"):
         plan.to_complete.append("B2 practices, policies and future initiatives: copy your text into the B2 table")
@@ -245,6 +255,10 @@ def build_plan(report_values: dict[str, str], company_name: str, year: int) -> P
     plan.put("AmountOfWaterConsumedAtSitesLocatedInAreasWithWaterStress", num("B6.water_consumption_stress_m3"), "B6",
              "Water consumed at sites in water-stress areas (m3)")
 
+    if practices := text("B7.circular_practices"):
+        applied = _something(practices)
+        plan.put("UndertakingAppliesCircularEconomyPrinciples", "YES" if applied else "NO", "B7", "Applies circular economy principles")
+        plan.put("DescriptionOfHowCircularEconomyPrinciplesAreApplied", applied, "B7", "How it applies them")
     if any(num(k) is not None for k in ("B7.waste_hazardous_t", "B7.waste_non_hazardous_t", "B7.waste_recycled_t")):
         plan.to_complete.append("B7 waste: enter waste by type (EU waste list codes) in the template's waste table")
 

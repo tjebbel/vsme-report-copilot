@@ -49,7 +49,7 @@
     {% for item in links %}
       <tr><td>{{ item.link.recipient or 'not named' }}</td>
       <td><input class="link" readonly value="{{ item.url }}" aria-label="Link for {{ item.link.recipient or 'this report' }}" data-select-all></td>
-      <td>{{ item.link.expires_at.strftime('%d-%m-%Y') }}</td><td>{{ item.link.visits }}×</td>
+      <td>{{ item.link.expires_at.strftime('%-d %B %Y') }}</td><td>{{ item.link.visits }}×</td>
       <td><form method="post" action="/reports/{{ report.id }}/shares/{{ item.link.id }}/withdraw" class="inline"><button class="secondary outline compact">Withdraw</button></form></td></tr>
     {% endfor %}
     </tbody>

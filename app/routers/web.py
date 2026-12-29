@@ -320,7 +320,7 @@ def shared_page(token: str, request: Request, db: Session = Depends(get_db)):
         sections.append({"d": disclosure, "rows": [line.split(": ", 1) for line in lines + derived], "gaps": gaps, "text": draft.text if draft else ""})
     updated = max([report.updated_at, *(dp.updated_at for dp in report.datapoints), *(d.created_at for d in report.drafts)], key=lambda t: t.replace(tzinfo=None))
     return render(request, "shared.html", None, report=report, sections=sections, overall=reports.overall_completeness(report),
-                  token=token, expires=link.expires_at, updated=updated, minimal=True)
+                  token=token, expires=link.expires_at, updated=updated, drafted=bool(drafts), minimal=True)
 
 
 @router.get("/shared/{token}/report.md")

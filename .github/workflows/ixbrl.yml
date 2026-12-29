@@ -7,7 +7,7 @@ on:
   schedule:
     - cron: "41 5 * * 1"
   push:
-    branches: [main, ixbrl]
+    branches: [main]
     paths:
       - app/services/efrag_template.py
       - app/services/ixbrl.py

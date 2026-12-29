@@ -46,6 +46,8 @@ BASIC_MODULE: tuple[Disclosure, ...] = (
         Field("country", "Country of main operations", "text"),
         Field("sites", "Sites (address or geolocation)", "text", required=False),
         Field("certifications", "Sustainability certifications or labels", "text", required=False),
+        Field("compliance_statement", "Statement of compliance", "text", required=False,
+              help="In your own words: that the report follows the Voluntary Standard, and which module. Only the company can state this."),
         Field("identifier_scheme", "Kind of company identifier", "choice", required=False, choices=IDENTIFIERS,
               help="An XBRL report must name the company by one of these."),
         Field("identifier", "Company identifier", "text", required=False, help="E.g. the 20 characters of your LEI. The EU ID (EUID) is in the business register."),

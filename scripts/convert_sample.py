@@ -25,7 +25,8 @@ def main() -> int:
     for code, typed in inputs.items():
         fields = {f.key: f for f in vsme.get(code).fields}
         values |= {f"{code}.{key}": reports.parse_value(fields[key], raw)[0] for key, raw in typed.items()}
-    values |= {"B1.identifier_scheme": "LEI", "B1.identifier": "9999EXAMPLEBAKERY020", "B1.employee_counting": "At the end of the reporting period"}
+    values |= {"B1.identifier_scheme": "LEI", "B1.identifier": "9999EXAMPLEBAKERY020", "B1.compliance_statement": "This report follows the Basic Module of the Voluntary Standard.",
+               "B1.employee_counting": "At the end of the reporting period"}
     plan = efrag_template.build_plan(values, "Bakkerij De Korenschoof (fictional)", 2026)
     result = ixbrl.convert(converter, efrag_template.fill(efrag_template.TEMPLATE, plan.cells))
     out = Path(sys.argv[1] if len(sys.argv) > 1 else "sample-report")

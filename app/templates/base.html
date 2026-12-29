@@ -34,7 +34,7 @@
     {% block content %}{% endblock %}
   </main>
   <footer class="container">
-    <small>Drafts are written with AI from the data you enter and nothing else. Check them, and the official Voluntary Standard (Delegated Regulation (EU) 2026/1560), before you publish. <a href="/docs">API</a></small>
+    {% if not minimal %}<small>Drafts are written with AI from the data you enter and nothing else. Check them, and the official Voluntary Standard (Delegated Regulation (EU) 2026/1560), before you publish. <a href="/docs">API</a></small>{% endif %}
   </footer>
 </body>
 </html>
