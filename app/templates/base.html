@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% block head %}{% endblock %}
   <title>{% block title %}VSME Report Copilot{% endblock %}</title>
   <link rel="stylesheet" href="{{ url_for('static', path='vendor/pico-2.1.1.min.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', path='app.css') }}">
@@ -15,7 +16,8 @@
     <nav>
       <ul><li><a href="/" class="brand">🌱 <strong>VSME Report Copilot</strong></a></li></ul>
       <ul>
-        {% if user %}
+        {% if minimal %}
+        {% elif user %}
           <li><a href="/dashboard">Dashboard</a></li>
           <li><a href="/billing">Plan: {{ plan_name }}</a></li>
           <li><a href="/account">Account</a></li>

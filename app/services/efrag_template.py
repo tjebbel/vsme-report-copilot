@@ -20,7 +20,7 @@ import unicodedata
 import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass, field
-from functools import lru_cache
+from functools import cache
 from pathlib import Path
 
 from . import reports
@@ -91,22 +91,37 @@ def _plain(text: str) -> str:
     return " ".join(re.findall(r"[a-z0-9]+", letters))
 
 
-@lru_cache(maxsize=None)
+def read_cells(archive: zipfile.ZipFile, part: str) -> dict[str, str]:
+    """Cell reference -> stored value of one sheet; for a formula, the result it had when the file was saved."""
+    main = f"{{{NS['m']}}}"
+    shared = []
+    if "xl/sharedStrings.xml" in archive.namelist():
+        shared = ["".join(t.text or "" for t in item.iter(f"{main}t")) for item in ET.fromstring(archive.read("xl/sharedStrings.xml"))]
+    cells = {}
+    for cell in ET.fromstring(archive.read(part)).iter(f"{main}c"):
+        value = cell.find("m:v", NS)
+        if value is not None and value.text:
+            cells[cell.get("r", "")] = shared[int(value.text)] if cell.get("t") == "s" else value.text
+    return cells
+
+
+@cache
 def enumeration(name: str, template: Path = TEMPLATE) -> tuple[str, ...]:
     """The values of one of the template's lists. A cell outside its list is an error for the converter."""
     with zipfile.ZipFile(template) as archive:
         sheets, names = workbook_maps(archive)
         sheet, ref = names[name]
-        first, last = ref.split(":")
-        (column, top), (_, bottom) = _split(first), _split(last)
-        shared = ["".join(t.text or "" for t in item.iter(f"{{{NS['m']}}}t")) for item in ET.fromstring(archive.read("xl/sharedStrings.xml"))]
-        values = []
-        for cell in ET.fromstring(archive.read(sheets[sheet])).iter(f"{{{NS['m']}}}c"):
-            cell_column, row = _split(cell.get("r", ""))
-            value = cell.find("m:v", NS)
-            if cell_column == column and top <= row <= bottom and value is not None and value.text:
-                values.append(shared[int(value.text)] if cell.get("t") == "s" else value.text)
-    return tuple(values)
+        (column, top), (_, bottom) = (_split(part) for part in ref.split(":"))
+        cells = read_cells(archive, sheets[sheet])
+    return tuple(cells[f"{column}{row}"] for row in range(top, bottom + 1) if f"{column}{row}" in cells)
+
+
+def unfinished_sections(workbook: Path) -> list[str]:
+    """What the template itself marks as incomplete, read from a workbook with calculated formulas."""
+    with zipfile.ZipFile(workbook) as archive:
+        sheets, _ = workbook_maps(archive)
+        cells = read_cells(archive, sheets["Table of Contents & Validation"])
+    return [cells.get(f"B{row}", f"row {row}") for row in range(5, 80) if cells.get(f"C{row}", "").strip().upper() not in ("", "-", "OK", "✅ OK") and f"C{row}" in cells]
 
 
 # What people type, against the template's own spelling: 'Netherlands (Kingdom of the)'.

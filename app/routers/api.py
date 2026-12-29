@@ -13,10 +13,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .. import vsme
+from ..config import settings
 from ..gateway import api_user, create_token, get_db, limit_ai, limit_api, limit_login
 from ..llm import LLMConfigError
 from ..models import Company, Draft, Report, UsageEvent, User
-from ..services import accounts, billing, efrag_template, payments, reports
+from ..services import accounts, billing, efrag_template, ixbrl, payments, reports, sharing
 from ..services.ai import AIService, DraftRequest, describe_for_review
 
 log = logging.getLogger("copilot")
@@ -261,6 +262,63 @@ def export_efrag(report_id: int, user: User = Depends(api_user), db: Session = D
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+def xbrl_report(request: Request, report: Report) -> ixbrl.Converted:
+    """Convert the report with EFRAG's converter, or raise ConversionFailed with a reason for the user."""
+    converter = ixbrl.Converter.from_env()
+    if converter is None:
+        raise ixbrl.ConversionFailed("This installation has no XBRL converter. Download the Excel template and use EFRAG's free converter.")
+    plan = efrag_template.build_plan(reports.values(report), report.company.name, report.year)
+    if f"{efrag_template.GENERAL}!E4" not in plan.cells:
+        raise ixbrl.ConversionFailed("An XBRL report has to name the company by an identifier. Fill in the kind and the number under B1.")
+    return request.app.state.conversions.get(converter, efrag_template.fill(efrag_template.TEMPLATE, plan.cells), ixbrl.key_for(plan.cells))
+
+
+@router.get("/reports/{report_id}/export.xbrl.zip", dependencies=[Depends(limit_ai)])
+def export_xbrl(report_id: int, request: Request, user: User = Depends(api_user), db: Session = Depends(get_db)):
+    """An XBRL report package with the Inline XBRL report, made and validated by EFRAG's converter. Takes half a minute."""
+    report = owned_report(db, user, report_id)
+    try:
+        result = xbrl_report(request, report)
+    except ixbrl.ConversionFailed as exc:
+        raise HTTPException(422, str(exc)) from None
+    filename = f"xbrl-report-{reports.file_slug(report.company.name)}-{report.year}.zip"
+    return Response(result.package, media_type="application/zip", headers={
+        "Content-Disposition": f'attachment; filename="{filename}"', "X-XBRL-Valid": "yes" if result.valid else "no"})
+
+
+# ----------------------------------------------------------------------------- sharing
+
+
+class ShareIn(BaseModel):
+    recipient: str = Field("", max_length=100, description="Who gets the link, for your own overview")
+    days: int = 30
+
+
+def share_view(link) -> dict:
+    return {"id": link.id, "recipient": link.recipient, "url": f"{settings.public_base_url}/shared/{sharing.token(link)}",
+            "expires_at": link.expires_at.isoformat(), "visits": link.visits}
+
+
+@router.get("/reports/{report_id}/shares")
+def list_shares(report_id: int, user: User = Depends(api_user), db: Session = Depends(get_db)):
+    return [share_view(link) for link in sharing.active(owned_report(db, user, report_id))]
+
+
+@router.post("/reports/{report_id}/shares", status_code=201)
+def create_share(report_id: int, body: ShareIn, user: User = Depends(api_user), db: Session = Depends(get_db)):
+    """A read-only link to this report for someone without an account."""
+    try:
+        return share_view(sharing.create(db, owned_report(db, user, report_id), body.recipient, body.days))
+    except sharing.SharingError as exc:
+        raise HTTPException(422, str(exc)) from None
+
+
+@router.delete("/reports/{report_id}/shares/{link_id}", status_code=204)
+def withdraw_share(report_id: int, link_id: int, user: User = Depends(api_user), db: Session = Depends(get_db)):
+    if not sharing.withdraw(db, owned_report(db, user, report_id), link_id):
+        raise HTTPException(404, "Link not found.")
 
 
 # ----------------------------------------------------------------------------- AI

@@ -15,7 +15,9 @@ converter maps each named range to its XBRL element, writes the report and valid
 """
 from __future__ import annotations
 
+import hashlib
 import io
+import json
 import os
 import re
 import shutil
@@ -23,8 +25,12 @@ import subprocess
 import tempfile
 import threading
 import zipfile
+from collections import OrderedDict
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from .efrag_template import unfinished_sections
 
 _one_at_a_time = threading.Semaphore(1)  # each run takes a processor and about a gigabyte of memory
 
@@ -43,7 +49,9 @@ class ConversionFailed(Exception):
 class Converted:
     package: bytes  # an XBRL report package (.zip) with the Inline XBRL report
     html: bytes
-    problems: list[str] = field(default_factory=list)  # what the converter and the validator reported
+    valid: bool = False  # EFRAG's converter ran the XBRL validator, and it found no errors
+    problems: list[str] = field(default_factory=list)  # errors and warnings of the converter and the validator
+    unfinished: list[str] = field(default_factory=list)  # sections the template marks as incomplete
 
 
 @dataclass(frozen=True)
@@ -107,22 +115,53 @@ def convert(converter: Converter, xlsx: bytes, timeout: float = 240) -> Converte
             except (subprocess.SubprocessError, OSError) as exc:
                 raise ConversionFailed("The converter did not finish.") from exc
             packages, pages = sorted(out.rglob("*.zip")), sorted(out.rglob("*.*html"))
-            problems = messages(run.stdout + "\n" + run.stderr)
+            errors, problems, validated = messages(run.stdout)
             if not packages or not pages:
                 raise ConversionFailed("The converter made no report." + (f" It said: {problems[0]}" if problems else ""))
             package = packages[0].read_bytes()
             if zipfile.ZipFile(io.BytesIO(package)).testzip() is not None:
                 raise ConversionFailed("The converter made a damaged package.")
-            return Converted(package, pages[0].read_bytes(), problems)
+            return Converted(package, pages[0].read_bytes(), validated and not errors, problems, unfinished_sections(workbook))
     finally:
         _one_at_a_time.release()
 
 
-def messages(output: str) -> list[str]:
-    """The warnings and errors in the converter's output, without its decoration."""
-    found = []
+class Conversions:
+    """The last few results by content, so that looking at a report and downloading it is one conversion."""
+
+    def __init__(self, keep: int = 20):
+        self._keep, self._done, self._lock = keep, OrderedDict(), threading.Lock()
+
+    def get(self, converter: Converter, xlsx: bytes, key: str) -> Converted:
+        with self._lock:
+            if key in self._done:
+                self._done.move_to_end(key)
+                return self._done[key]
+        result = convert(converter, xlsx)
+        with self._lock:
+            self._done[key] = result
+            while len(self._done) > self._keep:
+                self._done.popitem(last=False)
+        return result
+
+
+def key_for(cells: Mapping[str, object]) -> str:
+    return hashlib.sha256(json.dumps(sorted(cells.items()), default=str).encode()).hexdigest()
+
+
+_LINE = re.compile(r"^\W*(Error|Warning|Info)\s*:\s*([\w ]+?)\s*:\s*(.+)$")
+
+
+def messages(output: str) -> tuple[int, list[str], bool]:
+    """(number of errors, errors and warnings as text, whether the XBRL validator ran) from the converter's report."""
+    errors, problems, validated = 0, [], False
     for line in output.splitlines():
-        text = re.sub(r"\s+", " ", re.sub(r"\x1b\[[0-9;]*m", "", line)).strip(" │┃|•-")
-        if re.search(r"\b(error|warning)\b", text, re.IGNORECASE) and text not in found:
-            found.append(text[:400])
-    return found
+        match = _LINE.match(re.sub(r"\x1b\[[0-9;]*m", "", line).strip())
+        if not match:
+            continue
+        severity, source, text = match.group(1), match.group(2), " ".join(match.group(3).split())
+        validated |= source == "XBRL Validation" and text.startswith("Validated")
+        errors += severity == "Error"
+        if severity != "Info" and text not in problems:
+            problems.append(text[:400])
+    return errors, problems, validated

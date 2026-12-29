@@ -9,6 +9,7 @@
 <div class="toolbar">
   <a href="/api/reports/{{ report.id }}/export.md" role="button" class="secondary outline compact">Export Markdown</a>
   <a href="/api/reports/{{ report.id }}/export.xlsx" role="button" class="secondary outline compact">EFRAG template (.xlsx)</a>
+  {% if xbrl %}<button class="secondary outline compact" hx-post="/reports/{{ report.id }}/xbrl" hx-target="#xbrl" hx-indicator="#xbrl-spinner" hx-disabled-elt="this">Inline XBRL</button>{% endif %}
   <button class="secondary compact" hx-post="/reports/{{ report.id }}/review" hx-target="#review" hx-indicator="#review-spinner">Check my data with AI</button>
   <form method="post" action="/reports/{{ report.id }}/language" class="inline">
     <select name="language" aria-label="Language of the AI drafts" data-submit-on-change>
@@ -18,6 +19,7 @@
   </form>
   <small>{{ usage.drafts_used }}/{{ usage.drafts_limit }} drafts and {{ usage.reviews_used }}/{{ usage.reviews_limit }} reviews used this month</small>
   <span id="review-spinner" class="htmx-indicator" aria-busy="true">Reviewing...</span>
+  <span id="xbrl-spinner" class="htmx-indicator" aria-busy="true">Converting and validating, about half a minute...</span>
 </div>
 
 {% include "_checks.html" %}
@@ -28,11 +30,37 @@
   <a href="https://xbrl.efrag.org/convert/" target="_blank" rel="noopener">EFRAG's free converter</a>.</small></p>
   {% if efrag.to_complete %}<ul>{% for item in efrag.to_complete %}<li>{{ item }}</li>{% endfor %}</ul>{% endif %}
 </details>
+<div id="xbrl"></div>
 <div id="review"></div>
 
 {% for c in cards %}
   {% include "_card.html" %}
 {% endfor %}
+<article id="share">
+  <header><strong>Share this report</strong><br><small>A read-only link for a bank or a customer. They need no account, and see the report as it is at that moment.</small></header>
+  {% if share_message %}<p class="notice" role="status">{{ share_message }}</p>{% endif %}
+  {% if checks or doubtful %}
+  <p class="notice">Before you share: {% if checks %}{{ checks|length }} consistency check{{ '' if checks|length == 1 else 's' }} above still open{% endif %}{% if checks and doubtful %}, and {% endif %}{% if doubtful %}numbers that are not in your data in the draft of {{ doubtful|join(', ') }}{% endif %}.</p>
+  {% endif %}
+  {% if links %}
+  <div class="scroll"><table>
+    <thead><tr><th>For</th><th>Link</th><th>Works until</th><th>Opened</th><th></th></tr></thead>
+    <tbody>
+    {% for item in links %}
+      <tr><td>{{ item.link.recipient or 'not named' }}</td>
+      <td><input class="link" readonly value="{{ item.url }}" aria-label="Link for {{ item.link.recipient or 'this report' }}" data-select-all></td>
+      <td>{{ item.link.expires_at.strftime('%d-%m-%Y') }}</td><td>{{ item.link.visits }}×</td>
+      <td><form method="post" action="/reports/{{ report.id }}/shares/{{ item.link.id }}/withdraw" class="inline"><button class="secondary outline compact">Withdraw</button></form></td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
+  <form method="post" action="/reports/{{ report.id }}/shares" class="inline-form">
+    <input name="recipient" maxlength="100" placeholder="For whom? (only you see this)" aria-label="For whom">
+    <select name="days" aria-label="How long the link works">{% for d in share_days %}<option value="{{ d }}"{{ ' selected' if d == 30 }}>{{ d }} days</option>{% endfor %}</select>
+    <button type="submit" class="secondary compact">Make a link</button>
+  </form>
+</article>
 <details class="danger">
   <summary>Delete this report</summary>
   <form method="post" action="/reports/{{ report.id }}/delete">

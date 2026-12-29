@@ -5,6 +5,9 @@ document.addEventListener("click", (event) => {
   const totals = event.target.closest("[data-use-calculated]");
   if (totals) useCalculated(totals);
 });
+document.addEventListener("focusin", (event) => {
+  if (event.target.matches("[data-select-all]")) event.target.select();
+});
 document.addEventListener("change", (event) => {
   if (event.target.matches("[data-submit-on-change]")) event.target.form.submit();
 });

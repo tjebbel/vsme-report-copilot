@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}New password · VSME Report Copilot{% endblock %}
+{% block content %}
+<article class="narrow">
+  <h2>{{ 'Choose a new password' if step == 'choose' else 'Forgot your password?' }}</h2>
+  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+  {% if step == "ask" %}
+  <form method="post" action="/forgot">
+    <label>Email <input type="email" name="email" required autocomplete="email"></label>
+    <button type="submit">Send me a link</button>
+  </form>
+  {% elif step == "sent" %}
+  <p>If there is an account with that address, a link is on its way. It works for 30 minutes.</p>
+  {% elif step == "choose" %}
+  <form method="post" action="/reset/{{ token }}">
+    <label>New password <input type="password" name="password" required minlength="10" maxlength="200" autocomplete="new-password"><small>At least 10 characters.</small></label>
+    <button type="submit">Set password</button>
+  </form>
+  {% elif step == "expired" %}
+  <p>This link no longer works. It is valid for 30 minutes, and once. <a href="/forgot">Ask for a new one</a>.</p>
+  {% else %}
+  <p>This installation cannot send email, so it cannot reset passwords. Ask whoever runs it.</p>
+  {% endif %}
+  <p><small><a href="/login">Back to log in</a></small></p>
+</article>
+{% endblock %}

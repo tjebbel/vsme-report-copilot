@@ -15,7 +15,7 @@
   {% if mode == 'register' %}
     <p><small>Already have an account? <a href="/login">Log in</a></small></p>
   {% else %}
-    <p><small>New here? <a href="/register">Create an account</a></small></p>
+    <p><small>New here? <a href="/register">Create an account</a>{% if can_reset %} · <a href="/forgot">Forgot your password?</a>{% endif %}</small></p>
   {% endif %}
 </article>
 {% endblock %}
