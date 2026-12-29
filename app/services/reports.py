@@ -113,7 +113,10 @@ def read_value(field: vsme.Field, raw: object) -> tuple[str | None, str | None, 
     if isinstance(raw, bool):
         raw = "yes" if raw else "no"
     if field.kind == "number" and isinstance(raw, (int, float)):
-        number, note = float(raw), None
+        try:
+            number, note = float(raw), None
+        except OverflowError:  # a JSON integer of hundreds of digits
+            return None, f"{field.label}: this number is too large", None
     else:
         text = _CONTROL.sub("", str(raw if raw is not None else "")).strip()
         if not text:

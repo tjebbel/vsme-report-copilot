@@ -375,6 +375,12 @@ def stream_draft(report_id: int, code: str, request: Request, user: User = Depen
             yield sse({"type": "error", "message": AI_FAILED})
             return
         text = "".join(parts).strip()
+        if not text:  # an empty draft would be counted, stored and replayed from the cache on every retry
+            log.warning("draft %s of report %s came back empty", disclosure.code, report_id)
+            with sessions() as session:
+                billing.refund(session, usage_id)
+            yield sse({"type": "error", "message": AI_FAILED})
+            return
         unverified = ai.check_numbers(text, draft_request)
         usage = getattr(ai.llm, "last_stream_usage", None)
         with sessions() as session:
