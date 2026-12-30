@@ -65,6 +65,8 @@ input.link { min-width: 16rem; margin: 0; padding: 0.3rem 0.6rem; height: auto; 
 #share td { vertical-align: middle; }
 #share .inline-form input, #share .inline-form select { margin: 0; padding: 0.3rem 0.6rem; height: auto; }
 #share .inline-form select { width: auto; flex: 0 0 auto; padding-right: 2.2rem; }
+#share .inline-form { flex-wrap: wrap; }
+#share .inline-form input { flex: 1 1 14rem; }
 #share .inline { display: inline; }
 td.long { white-space: pre-wrap; }
 
