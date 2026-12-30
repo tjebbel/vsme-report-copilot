@@ -188,8 +188,16 @@ def build_plan(report_values: dict[str, str], company_name: str, year: int) -> P
     fuels = num("B3.fuels_mwh")
     if electricity is not None and fuels is not None:
         plan.put("TotalEnergyConsumption", electricity + fuels, "B3", "Total energy consumption (MWh)")
-    if fuels is not None:
-        plan.to_complete.append("B3 fuels: enter fuel quantities in the template's Fuel Converter sheet, which converts them to MWh")
+    renewable = num("B3.fuels_renewable_mwh")
+    if fuels == 0:
+        renewable = 0
+    if fuels is not None and renewable is not None and 0 <= renewable <= fuels:
+        plan.put("EnergyConsumptionFromFuels_RenewableEnergyMember", renewable, "B3", "Fuels, renewable (MWh)")
+        plan.put("EnergyConsumptionFromFuels_NonRenewableEnergyMember", fuels - renewable, "B3", "Fuels, non-renewable (MWh)")
+    elif fuels is not None:
+        plan.to_complete.append("B3 fuels: enter how much of the fuel is renewable, 0 if none")
+    if any(target.startswith("EnergyConsumptionFrom") for target in plan.cells):
+        plan.put(f"{ENVIRONMENT}!G10", True)  # has the information for the breakdown
     plan.put("GrossScope1GreenhouseGasEmissions", num("B3.scope1_tco2e"), "B3", "Gross Scope 1 emissions (tCO2e)")
     plan.put("GrossLocationBasedScope2GreenhouseGasEmissions", num("B3.scope2_location_tco2e"), "B3", "Gross location-based Scope 2 emissions (tCO2e)")
 
@@ -349,8 +357,13 @@ def _insert_cell(row_xml: str, col: str, cell: str) -> str:
     return row_xml[:end] + cell + row_xml[end:]
 
 
-def set_cell(xml: str, ref: str, value: object) -> str:
-    """Return sheet XML with one input cell set; keeps the cell's style, refuses formula cells."""
+# The template fills these two from its Fuel Converter sheet, but leaves them unlocked: a company that knows its MWh
+# may type them. That keeps the report equal to the app, whose heating values differ from the converter's typical ones.
+OPEN_FORMULAS = {"EnergyConsumptionFromFuels_RenewableEnergyMember", "EnergyConsumptionFromFuels_NonRenewableEnergyMember"}
+
+
+def set_cell(xml: str, ref: str, value: object, replace_formula: bool = False) -> str:
+    """Return sheet XML with one input cell set; keeps the cell's style, refuses formula cells unless told otherwise."""
     col, row = split_ref(ref)
     row_match = re.search(rf'<row\b[^>]*?\br="{row}"[^>]*?(?:/>|>.*?</row>)', xml, flags=re.S)
     if row_match is None:
@@ -361,11 +374,21 @@ def set_cell(xml: str, ref: str, value: object) -> str:
         new_row = _insert_cell(row_xml, col, _cell_xml(ref, None, value))
     else:
         old = cell_match.group(0)
-        if re.search(r"<f[\s>/]", old):
+        if re.search(r"<f[\s>/]", old) and not replace_formula:
             raise TemplateError(f"{ref} holds a formula and is not an input cell")
         style = re.search(r'\bs="(\d+)"', old.split(">", 1)[0])
         new_row = row_xml[: cell_match.start()] + _cell_xml(ref, style.group(1) if style else None, value) + row_xml[cell_match.end():]
     return xml[: row_match.start()] + new_row + xml[row_match.end():]
+
+
+def _without_formulas(chain: str, workbook: str, cells: list[tuple[str, str]]) -> str:
+    """Take cells out of Excel's list of formulas; it calls the file damaged when a listed cell holds no formula."""
+    for sheet, ref in cells:
+        (number,) = re.findall(rf'<sheet name="{re.escape(sheet)}" sheetId="(\d+)"', workbook)
+        chain, removed = re.subn(rf'<c r="{ref}" i="{number}"[^>]*/>', "", chain)
+        if removed != 1:
+            raise TemplateError(f"{sheet}!{ref} is not in the template's list of formulas")
+    return chain
 
 
 def _force_recalc(xml: str) -> str:
@@ -386,7 +409,9 @@ def fill(template: Path, cells: dict[str, object]) -> bytes:
     """Copy the template with the given cells set. Targets are named ranges or 'Sheet name!A1'."""
     with zipfile.ZipFile(template) as archive:
         sheets, names = workbook_maps(archive)
-        edits: dict[str, list[tuple[str, object]]] = {}
+        edits: dict[str, list[tuple[str, object, bool]]] = {}
+        no_longer_formulas = []
+        workbook = archive.read("xl/workbook.xml").decode("utf-8")  # read before the copy: writing moves the entries
         for target, value in cells.items():
             if "!" in target:
                 sheet, ref = target.rsplit("!", 1)
@@ -396,7 +421,9 @@ def fill(template: Path, cells: dict[str, object]) -> bytes:
                 raise TemplateError(f"named range {target!r} is not in the template")
             if sheet not in sheets:
                 raise TemplateError(f"sheet {sheet!r} is not in the template")
-            edits.setdefault(sheets[sheet], []).append((ref, value))
+            if target in OPEN_FORMULAS:
+                no_longer_formulas.append((sheet, ref.replace("$", "")))
+            edits.setdefault(sheets[sheet], []).append((ref, value, target in OPEN_FORMULAS))
 
         out = io.BytesIO()
         with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as copy:
@@ -404,10 +431,12 @@ def fill(template: Path, cells: dict[str, object]) -> bytes:
                 data = archive.read(item.filename)
                 if item.filename in edits:
                     xml = data.decode("utf-8")
-                    for ref, value in edits[item.filename]:
-                        xml = set_cell(xml, ref, value)
+                    for ref, value, open_formula in edits[item.filename]:
+                        xml = set_cell(xml, ref, value, open_formula)
                     data = xml.encode("utf-8")
                 elif item.filename == "xl/workbook.xml":
                     data = _force_recalc(data.decode("utf-8")).encode("utf-8")
+                elif item.filename == "xl/calcChain.xml" and no_longer_formulas:
+                    data = _without_formulas(data.decode("utf-8"), workbook, no_longer_formulas).encode("utf-8")
                 copy.writestr(item, data)
     return out.getvalue()
