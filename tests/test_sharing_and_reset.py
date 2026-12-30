@@ -116,6 +116,29 @@ def test_links_stay_out_of_the_log(client, auth, report_id, caplog):
     assert any("/shared/..." in line for line in ours) and not any(path(link) in line for line in ours)
 
 
+def test_a_link_with_odd_digits_is_just_a_wrong_link(client):
+    for token in ("\u00b2-abc", "\u0663-abc"):  # str.isdigit() accepts both; int() refuses the first
+        assert client.get(f"/shared/{token}").status_code == 404
+
+
+def test_visits_at_the_same_moment_all_count(client, auth, report_id):
+    link = make_link(client, auth, report_id)
+    sessions = client.app.state.db.sessions
+    with sessions() as one, sessions() as two:
+        seen = [(db, db.get(ShareLink, link["id"])) for db in (one, two)]  # both read the row before either writes
+        for db, row in seen:
+            sharing.count_visit(db, row)
+    assert client.get(f"/api/reports/{report_id}/shares", headers=auth).json()[0]["visits"] == 2
+
+
+def test_the_data_export_holds_everything_about_a_link(client, auth, report_id):
+    link = make_link(client, auth, report_id, scope="cap")
+    client.get(path(link))
+    client.delete(f"/api/reports/{report_id}/shares/{link['id']}", headers=auth)
+    exported = client.get("/api/me/export", headers=auth).json()["companies"][0]["reports"][0]["share_links"][0]
+    assert exported["scope"] == "cap" and exported["withdrawn"] is True and exported["visits"] == 1 and exported["last_visit_at"]
+
+
 # ----------------------------------------------------------------------------- forgotten passwords
 
 
