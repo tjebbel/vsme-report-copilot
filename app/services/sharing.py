@@ -10,7 +10,7 @@ import hashlib
 import hmac
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from ..config import settings
@@ -68,7 +68,7 @@ def withdraw(db: Session, report: Report, link_id: int) -> bool:
 def open_link(db: Session, raw: str) -> ShareLink | None:
     """The link behind a token, or None when it is wrong, expired or withdrawn: the visitor cannot tell which."""
     number, _, _ = raw.partition("-")
-    if not number.isdigit() or len(number) > 9 or len(raw) > 60:
+    if not (number.isascii() and number.isdigit()) or len(number) > 9 or len(raw) > 60:
         return None
     link = db.scalar(select(ShareLink).where(ShareLink.id == int(number)))
     if link is None or not hmac.compare_digest(token(link).encode(), raw.encode()) or not is_open(link):
@@ -77,6 +77,6 @@ def open_link(db: Session, raw: str) -> ShareLink | None:
 
 
 def count_visit(db: Session, link: ShareLink) -> None:
-    link.visits += 1
-    link.last_visit_at = datetime.now(UTC)
+    # added up by the database, so that two visitors at the same moment count as two
+    db.execute(update(ShareLink).where(ShareLink.id == link.id).values(visits=ShareLink.visits + 1, last_visit_at=datetime.now(UTC)))
     db.commit()

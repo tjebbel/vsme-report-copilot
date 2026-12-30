@@ -117,8 +117,9 @@ def export(db: Session, user: User) -> dict:
                         "language": report.language,
                         "datapoints": reports.data(report),
                         "share_links": [
-                            {"recipient": s.recipient, "created_at": s.created_at.isoformat(), "expires_at": s.expires_at.isoformat(),
-                             "open": sharing.is_open(s), "visits": s.visits}
+                            {"recipient": s.recipient, "scope": s.scope, "created_at": s.created_at.isoformat(), "expires_at": s.expires_at.isoformat(),
+                             "open": sharing.is_open(s), "withdrawn": s.withdrawn, "visits": s.visits,
+                             "last_visit_at": s.last_visit_at.isoformat() if s.last_visit_at else None}
                             for s in sorted(report.share_links, key=lambda s: s.id)
                         ],
                         "drafts": [
