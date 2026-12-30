@@ -90,6 +90,7 @@ The JSON API is documented at `/docs` (OpenAPI).
 * **Cost is a first-class metric.** Every usage event stores input and output tokens and their cost at your configured prices, and every LLM call is a `gen_ai` span that any OpenTelemetry backend can show. The billing page shows the month's AI spend.
 * **Private by default.** Someone else's report returns 404, not 403, so ids cannot be probed. API keys and the session secret live in `.env`. Users can download everything stored about them and delete reports, companies or the whole account.
 * **Sessions end when they should.** A token carries a mark of the password it was issued under, so a password change logs out every other device and a deleted account's token opens nothing, without a session table.
+* **A customer gets less than a bank.** A share link shows either the whole report or only the datapoints of the value-chain cap: what a customer that reports under CSRD may ask a supplier for (Annex II of the regulation), and fewer still for a company with 10 employees or fewer. The mapping from Annex II to the fields is in [`app/vsme.py`](app/vsme.py); it follows a reading of the annex, not a legal review.
 * **A link is a key.** A share link carries a signature made with `SECRET_KEY`, so someone who reads the database cannot open reports with it. Wrong, expired and withdrawn links give the same page. The links stay out of the log and out of search engines, and the page a bank sees holds nothing about the account. Before sharing, the owner sees which checks are still open.
 * **Hardened pages.** Posts that another website triggers are refused by their `Sec-Fetch-Site` or `Origin` header, the Content-Security-Policy allows no inline scripts, login guesses are limited per address and per account, and an unknown email takes as long to refuse as a wrong password. Errors from the model provider go to the log, not to the page.
 * **Streaming that survives proxies.** Drafts are server-sent events over `fetch` and `POST` (a credit-spending action should not be a `GET`), with `X-Accel-Buffering: no` for nginx.
@@ -168,7 +169,7 @@ curl -N -X POST localhost:8000/api/reports/1/disclosures/B3/draft -H "$AUTH"    
 curl -X PATCH localhost:8000/api/reports/1 -H "$AUTH" -H 'content-type: application/json' -d '{"language": "nl"}'   # Dutch drafts
 curl -o report.xlsx localhost:8000/api/reports/1/export.xlsx -H "$AUTH"          # EFRAG VS Digital Template
 curl -o report.zip localhost:8000/api/reports/1/export.xbrl.zip -H "$AUTH"       # Inline XBRL report package
-curl -X POST localhost:8000/api/reports/1/shares -H "$AUTH" -H 'content-type: application/json' -d '{"recipient": "My bank", "days": 30}'
+curl -X POST localhost:8000/api/reports/1/shares -H "$AUTH" -H 'content-type: application/json' -d '{"recipient": "My bank", "days": 30}'   # add "scope": "cap" for a customer: only the value-chain cap datapoints
 ```
 
 ## Tests
@@ -179,7 +180,7 @@ TEST_DATABASE_URL=postgresql+psycopg://user@host/db pytest  # the same suite on 
 ruff check .
 ```
 
-141 tests, without an API key: a scripted stand-in for the LLM drives streaming, the cache, the number check, quotas under parallel requests, rate limits, refunds on failure, the review agent's tool loop, Dutch drafts and the HTMX pages. [`tests/test_security.py`](tests/test_security.py) covers password guessing, session ends, cross-site posts, headers and odd input, [`tests/test_numbers_and_units.py`](tests/test_numbers_and_units.py) the reading of typed numbers, and [`tests/test_tables.py`](tests/test_tables.py) the fields with rows. The converter has a stand-in in the ordinary suite; the `inline xbrl` workflow runs the real one. Stripe webhooks are tested with signed, tampered, replayed and duplicate events. The EFRAG export is checked for structure (formulas, dropdowns and named ranges untouched) and, where LibreOffice is installed, for the template's own calculations. CI runs the suite on Python 3.12 and 3.13, against PostgreSQL 16, and the LibreOffice check.
+143 tests, without an API key: a scripted stand-in for the LLM drives streaming, the cache, the number check, quotas under parallel requests, rate limits, refunds on failure, the review agent's tool loop, Dutch drafts and the HTMX pages. [`tests/test_security.py`](tests/test_security.py) covers password guessing, session ends, cross-site posts, headers and odd input, [`tests/test_numbers_and_units.py`](tests/test_numbers_and_units.py) the reading of typed numbers, and [`tests/test_tables.py`](tests/test_tables.py) the fields with rows. The converter has a stand-in in the ordinary suite; the `inline xbrl` workflow runs the real one. Stripe webhooks are tested with signed, tampered, replayed and duplicate events. The EFRAG export is checked for structure (formulas, dropdowns and named ranges untouched) and, where LibreOffice is installed, for the template's own calculations. CI runs the suite on Python 3.12 and 3.13, against PostgreSQL 16, and the LibreOffice check.
 
 ## Trade-offs and what to change next
 
@@ -204,7 +205,6 @@ ruff check .
 ## Ideas to extend
 
 * The Comprehensive Module (C1 to C9), and the remaining Basic Module tables (subsidiaries, pollutants, fuels).
-* A share link that shows only what the value-chain cap allows a customer to ask: the datapoints of Annex II.
 * Usage-based billing with Stripe meters for AI drafts beyond the plan.
 * Ask the ESG RAG assistant for guidance next to each form.
 

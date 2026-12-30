@@ -12,7 +12,7 @@ from .. import emissions, vsme
 from ..config import settings
 from ..gateway import clear_session_cookie, get_db, limit_ai, limit_api, limit_login, optional_user, set_session_cookie, web_user
 from ..llm import LLMConfigError
-from ..models import Report, User
+from ..models import Report, ShareLink, User
 from ..services import accounts, billing, efrag_template, ixbrl, payments, reports, sharing, template_lists
 from ..services.mail import Mailer
 from .api import AIFailed, CompanyIn, ReportIn, create_company, create_report, owned_company, owned_report, run_review, xbrl_report
@@ -267,6 +267,7 @@ def report_page(report_id: int, request: Request, share: str = "", user: User = 
         xbrl=ixbrl.Converter.from_env() is not None,
         links=[{"link": link, "url": f"{settings.public_base_url}/shared/{sharing.token(link)}"} for link in sharing.active(report)],
         share_days=sharing.DAYS,
+        share_scopes=sharing.SCOPES,
         share_message=SHARE_MESSAGES.get(share, ""),
         doubtful=[code for code, draft in drafts.items() if draft.unverified],
     )
@@ -280,9 +281,9 @@ SHARE_MESSAGES = {
 
 
 @router.post("/reports/{report_id}/shares")
-def share(report_id: int, recipient: str = Form(""), days: int = Form(30), user: User = Depends(web_user), db: Session = Depends(get_db)):
+def share(report_id: int, recipient: str = Form(""), days: int = Form(30), scope: str = Form("full"), user: User = Depends(web_user), db: Session = Depends(get_db)):
     try:
-        sharing.create(db, owned_report(db, user, report_id), recipient, days)
+        sharing.create(db, owned_report(db, user, report_id), recipient, days, scope)
     except sharing.SharingError:
         return RedirectResponse(f"/reports/{report_id}?share=refused#share", status_code=303)
     return RedirectResponse(f"/reports/{report_id}?share=made#share", status_code=303)
@@ -307,39 +308,46 @@ def xbrl_panel(report_id: int, request: Request, user: User = Depends(web_user),
 # ----------------------------------------------------------------------------- a report for someone without an account
 
 
-def shared_report(db: Session, token: str) -> Report:
+def shared_link(db: Session, token: str) -> ShareLink:
     link = sharing.open_link(db, token)
     if link is None:
         raise HTTPException(404, "This link does not work. It may have expired or been withdrawn; ask the sender for a new one.")
-    return link.report
+    return link
 
 
 @router.get("/shared/{token}", response_class=HTMLResponse)
 def shared_page(token: str, request: Request, db: Session = Depends(get_db)):
-    report = shared_report(db, token)
-    link = sharing.open_link(db, token)
+    link = shared_link(db, token)
+    report = link.report
     sharing.count_visit(db, link)
+    updated = max([report.updated_at, *(dp.updated_at for dp in report.datapoints), *(d.created_at for d in report.drafts)], key=lambda t: t.replace(tzinfo=None))
+    if link.scope == "cap":
+        sections = [{"d": disclosure, "rows": found, "gaps": [], "text": ""} for disclosure, found in reports.capped_sections(report)]
+        return render(request, "shared.html", None, report=report, sections=sections, capped=True, token=token, expires=link.expires_at, updated=updated, minimal=True)
     drafts = reports.latest_drafts(db, report)
     sections = []
     for disclosure in vsme.BASIC_MODULE:
         lines, derived, gaps = reports.disclosure_inputs(report, disclosure.code)
         draft = drafts.get(disclosure.code)
         sections.append({"d": disclosure, "rows": [line.split(": ", 1) for line in lines + derived], "gaps": gaps, "text": draft.text if draft else ""})
-    updated = max([report.updated_at, *(dp.updated_at for dp in report.datapoints), *(d.created_at for d in report.drafts)], key=lambda t: t.replace(tzinfo=None))
     return render(request, "shared.html", None, report=report, sections=sections, overall=reports.overall_completeness(report),
                   token=token, expires=link.expires_at, updated=updated, drafted=bool(drafts), minimal=True)
 
 
 @router.get("/shared/{token}/report.md")
 def shared_markdown(token: str, db: Session = Depends(get_db)):
-    report = shared_report(db, token)
+    link = shared_link(db, token)
+    report = link.report
     name = f"vsme-report-{reports.file_slug(report.company.name)}-{report.year}.md"
-    return PlainTextResponse(reports.export_markdown(db, report), media_type="text/markdown", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+    return PlainTextResponse(reports.capped_markdown(report) if link.scope == "cap" else reports.export_markdown(db, report), media_type="text/markdown", headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @router.get("/shared/{token}/report.xlsx")
 def shared_template(token: str, db: Session = Depends(get_db)):
-    report = shared_report(db, token)
+    link = shared_link(db, token)
+    if link.scope == "cap":  # the template holds the whole report
+        raise HTTPException(404, "This link does not include the template.")
+    report = link.report
     content, _ = efrag_template.export(report)
     name = f"vs-digital-template-{reports.file_slug(report.company.name)}-{report.year}.xlsx"
     return Response(content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

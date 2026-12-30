@@ -298,10 +298,11 @@ def export_xbrl(report_id: int, request: Request, user: User = Depends(api_user)
 class ShareIn(BaseModel):
     recipient: str = Field("", max_length=100, description="Who gets the link, for your own overview")
     days: int = 30
+    scope: str = Field("full", description="'full', or 'cap' for only the datapoints of the value-chain cap (Annex II)")
 
 
 def share_view(link) -> dict:
-    return {"id": link.id, "recipient": link.recipient, "url": f"{settings.public_base_url}/shared/{sharing.token(link)}",
+    return {"id": link.id, "recipient": link.recipient, "scope": link.scope, "url": f"{settings.public_base_url}/shared/{sharing.token(link)}",
             "expires_at": link.expires_at.isoformat(), "visits": link.visits}
 
 
@@ -314,7 +315,7 @@ def list_shares(report_id: int, user: User = Depends(api_user), db: Session = De
 def create_share(report_id: int, body: ShareIn, user: User = Depends(api_user), db: Session = Depends(get_db)):
     """A read-only link to this report for someone without an account."""
     try:
-        return share_view(sharing.create(db, owned_report(db, user, report_id), body.recipient, body.days))
+        return share_view(sharing.create(db, owned_report(db, user, report_id), body.recipient, body.days, body.scope))
     except sharing.SharingError as exc:
         raise HTTPException(422, str(exc)) from None
 
