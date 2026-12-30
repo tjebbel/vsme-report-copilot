@@ -413,16 +413,21 @@ METRICS_BY_DISCLOSURE = {
 CONTEXT_FROM_B1 = {"B3": ("turnover_eur",), "B8": ("employees",), "B9": ("employees",), "B10": ("employees",)}
 
 
+def _differs(a: float, b: float) -> bool:
+    """Not the same number, apart from how a computer adds decimals: 0.1 + 0.2 is 0.3."""
+    return not math.isclose(a, b, rel_tol=1e-9, abs_tol=1e-9)
+
+
 def rule_checks(report: Report) -> list[str]:
     """Deterministic consistency checks, shown for free on the report page."""
     v = values(report)
     issues = []
     employees = number(v, "B1.employees")
     permanent, temporary = number(v, "B8.employees_permanent"), number(v, "B8.employees_temporary")
-    if employees is not None and permanent is not None and temporary is not None and permanent + temporary != employees:
+    if employees is not None and permanent is not None and temporary is not None and _differs(permanent + temporary, employees):
         issues.append(f"B8: permanent plus temporary employees ({format_number(permanent + temporary)}) differs from the headcount in B1 ({format_number(employees)}).")
     workforce = derived_metrics(report).get("workforce_total")
-    if employees is not None and workforce and workforce.value != employees:
+    if employees is not None and workforce and _differs(workforce.value, employees):
         issues.append(f"B8: employees by gender ({format_number(workforce.value)}) differs from the headcount in B1 ({format_number(employees)}).")
     for part in ("electricity", "fuels"):
         total, renewable = number(v, f"B3.{part}_mwh"), number(v, f"B3.{part}_renewable_mwh")
@@ -454,7 +459,7 @@ def _workforce_checks(v: dict[str, str], employees: float | None) -> list[str]:
     if employees is not None and covered is not None and covered > employees:
         issues.append(f"B10: more employees under a collective agreement ({format_number(covered)}) than the headcount in B1 ({format_number(employees)}).")
     abroad = rows(v, "B8.by_country")
-    if employees is not None and abroad and (total := sum(float(r["employees"]) for r in abroad)) != employees:
+    if employees is not None and abroad and _differs(total := sum(float(r["employees"]) for r in abroad), employees):
         issues.append(f"B8: employees by country ({format_number(total)}) differs from the headcount in B1 ({format_number(employees)}).")
     if number(v, "B9.recordable_accidents") and "B9.accident_rate_basis" not in v:
         issues.append("B9: choose whether to report the accident rate per 100 or per 500 full-time workers.")

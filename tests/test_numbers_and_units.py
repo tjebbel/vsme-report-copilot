@@ -81,3 +81,18 @@ def test_a_json_number_too_large_for_a_float_is_refused_not_a_crash(client, auth
     body = '{"values": {"employees": 1' + "0" * 400 + "}}"
     response = client.put(f"/api/reports/{report_id}/disclosures/B1", content=body, headers={**auth, "content-type": "application/json"})
     assert response.status_code == 200 and "too large" in response.json()["errors"]["employees"]
+
+
+def test_headcounts_with_decimals_add_up(client, auth, report_id):
+    put = lambda code, **values: client.put(f"/api/reports/{report_id}/disclosures/{code}", json={"values": values}, headers=auth).json()  # noqa: E731
+    put("B1", employees=0.8)  # counted in full-time equivalents; 0.1 + 0.7 is 0.7999999999999999 to a computer
+    parts = {"employees_permanent": 0.1, "employees_temporary": 0.7, "employees_female": 0.1, "employees_male": 0.7}
+    assert not [c for c in put("B8", **parts)["checks"] if c.startswith("B8")]
+    assert len([c for c in put("B8", **{**parts, "employees_male": 0.8, "employees_temporary": 0.8})["checks"] if c.startswith("B8")]) == 2
+
+
+def test_a_number_too_large_for_a_float_is_not_verified():
+    from app.numbers import unverified_numbers
+
+    huge = "9" * 400
+    assert unverified_numbers(f"The total is {huge}.", ["5"]) == [huge]
