@@ -18,6 +18,14 @@ Banks, investors and large customers ask SMEs for sustainability data, and since
 
 Plans limit AI use per month, upgrades go through Stripe Checkout (test mode), every request is rate limited, every LLM call is traced with its tokens and cost, and drafts of unchanged data are replayed from a cache at no cost.
 
+**In short**
+
+| Question | Answer |
+|---|---|
+| Can a bank or customer use the result? | Yes: the export fills EFRAG's official template and converts to Inline XBRL [without errors or warnings](https://tjebbe-vsme-report-copilot.static.hf.space/sample-report.html) |
+| Can the model make up figures? | Totals and rates come from code, and every number in a draft is compared with the company's data; what does not match is flagged |
+| Is it in use? | No. It is a portfolio project, tested with a fictional bakery |
+
 ## Why export to EFRAG's template
 
 A report only helps an SME if the bank or customer can use it. For their own sustainability reporting, large companies may only ask SMEs in their value chain for the datapoints in Annex II of the Voluntary Standard (the value-chain cap), and EFRAG publishes a Digital Template in Excel, a licence-free XBRL taxonomy, and a converter that turns a filled template into machine-readable Inline XBRL, open source under the MIT licence, so software can build on them. Dutch banks have worked together since 2023 on uniform ESG data definitions, so that clients are not asked for the same data in different ways (the NVB's ESG Data project, run by SBR Nexus since 2025).
