@@ -42,6 +42,20 @@ TOPICS = (
 UNITS = {"tonnes": "metric tonnes (t)", "kg": "kilograms (kg)", "m3": "cubic meters (m3)"}  # shown -> in the template
 MAX_ROWS = 100  # the template's tables have room for a hundred
 
+# The value-chain cap: what a customer that reports under CSRD may ask a supplier for (Annex II of the regulation).
+# Fields of the forms and figures the app calculates, per disclosure. The second set only counts above 10 employees.
+CAP_ALWAYS = {
+    "B1": ("reporting_option", "basis", "legal_form", "nace_code", "balance_sheet_total_eur", "turnover_eur", "employees", "employee_counting", "country"),
+    "B8": ("employees_permanent", "employees_temporary", "employees_female", "employees_male", "employees_other"),
+    "B9": ("recordable_accidents", "accident_rate"),
+    "B10": ("minimum_wage_met", "coverage", "training"),
+}
+CAP_FROM_11 = {
+    "B3": ("energy_total", "scope1_tco2e", "scope2_location_tco2e", "ghg_total"),
+    "B6": ("water_withdrawal_m3",),
+    "B7": ("circular_practices", "waste_hazardous", "waste_non_hazardous", "waste_diverted"),
+}
+
 # The standard marks B3, B6 and B7 as voluntary for companies with 10 employees or fewer.
 FROM_11 = 11
 

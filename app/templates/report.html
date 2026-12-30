@@ -39,17 +39,17 @@
   {% include "_card.html" %}
 {% endfor %}
 <article id="share">
-  <header><strong>Share this report</strong><br><small>A read-only link for a bank or a customer. They need no account, and see the report as it is at that moment.</small></header>
+  <header><strong>Share this report</strong><br><small>A read-only link for a bank or a customer. They need no account, and see the report as it is at that moment. A large customer may only ask its suppliers for a limited set of figures for its own sustainability report; the second option shows exactly that set.</small></header>
   {% if share_message %}<p class="notice" role="status">{{ share_message }}</p>{% endif %}
   {% if checks or doubtful %}
   <p class="notice">Before you share: {% if checks %}{{ checks|length }} consistency check{{ '' if checks|length == 1 else 's' }} above still open{% endif %}{% if checks and doubtful %}, and {% endif %}{% if doubtful %}numbers that are not in your data in the draft of {{ doubtful|join(', ') }}{% endif %}.</p>
   {% endif %}
   {% if links %}
   <div class="scroll"><table>
-    <thead><tr><th>For</th><th>Link</th><th>Works until</th><th>Opened</th><th></th></tr></thead>
+    <thead><tr><th>For</th><th>Shows</th><th>Link</th><th>Works until</th><th>Opened</th><th></th></tr></thead>
     <tbody>
     {% for item in links %}
-      <tr><td>{{ item.link.recipient or 'not named' }}</td>
+      <tr><td>{{ item.link.recipient or 'not named' }}</td><td>{{ 'Customer data only' if item.link.scope == 'cap' else 'Whole report' }}</td>
       <td><input class="link" readonly value="{{ item.url }}" aria-label="Link for {{ item.link.recipient or 'this report' }}" data-select-all></td>
       <td>{{ item.link.expires_at.strftime('%-d %B %Y') }}</td><td>{{ item.link.visits }}×</td>
       <td><form method="post" action="/reports/{{ report.id }}/shares/{{ item.link.id }}/withdraw" class="inline"><button class="secondary outline compact">Withdraw</button></form></td></tr>
@@ -59,6 +59,7 @@
   {% endif %}
   <form method="post" action="/reports/{{ report.id }}/shares" class="inline-form">
     <input name="recipient" maxlength="100" placeholder="For whom? (only you see this)" aria-label="For whom">
+    <select name="scope" aria-label="What the link shows">{% for value, label in share_scopes.items() %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select>
     <select name="days" aria-label="How long the link works">{% for d in share_days %}<option value="{{ d }}"{{ ' selected' if d == 30 }}>{{ d }} days</option>{% endfor %}</select>
     <button type="submit" class="secondary compact">Make a link</button>
   </form>

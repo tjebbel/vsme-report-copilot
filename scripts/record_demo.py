@@ -33,7 +33,7 @@ INPUTS: dict[str, dict[str, str | list[dict[str, str]]]] = {
     "B2": {"has_measures": "true", "measures": [{"topic": "Climate change", "description": "LED lighting and heat recovery on the ovens since 2025."},
                                                   {"topic": "Circular economy and Resource Use", "description": "Unsold bread goes to a food bank and to animal feed."}],
            "policies_public": "false", "targets": "20% less gas per kilogram of bread by 2028 compared with 2024."},
-    "B3": {"electricity_mwh": "180", "electricity_renewable_mwh": "60", "fuels_mwh": "420.5", "scope1_tco2e": "76", "scope2_location_tco2e": "54"},
+    "B3": {"electricity_mwh": "180", "electricity_renewable_mwh": "60", "fuels_mwh": "420.5", "fuels_renewable_mwh": "0", "scope1_tco2e": "76", "scope2_location_tco2e": "54"},
     "B4": {"pollution_reporting_required": "false"},
     "B5": {"has_sensitive_sites": "false"},
     "B6": {"water_withdrawal_m3": "1350", "water_intensive": "false"},

@@ -37,7 +37,7 @@ VALUES = {
     "B7.materials": json.dumps([{"name": "Flour", "amount": "310", "unit": "tonnes"}]),
     "B8.by_country": json.dumps([{"country": "Netherlands (Kingdom of the)", "employees": "40"}, {"country": "Belgium", "employees": "2"}]),
     "B1.identifier_scheme": "LEI", "B1.identifier": "9999EXAMPLEBAKERY020",
-    "B3.electricity_mwh": "420.5", "B3.electricity_renewable_mwh": "120", "B3.fuels_mwh": "310",
+    "B3.electricity_mwh": "420.5", "B3.electricity_renewable_mwh": "120", "B3.fuels_mwh": "310", "B3.fuels_renewable_mwh": "31",
     "B3.scope1_tco2e": "58.2", "B3.scope2_location_tco2e": "130",
     "B6.water_withdrawal_m3": "1500", "B6.water_intensive": "yes", "B6.water_consumption_m3": "300", "B6.water_consumption_stress_m3": "40",
     "B8.employees_permanent": "35", "B8.employees_female": "18", "B8.employees_male": "24", "B8.employees_other": "0",
@@ -84,8 +84,10 @@ def test_plan_maps_basic_module_to_template_elements():
     assert (cells["General Information!D4"], cells["General Information!E4"]) == ("LEI", VALUES["B1.identifier"])
     assert cells["UndertakingAppliesCircularEconomyPrinciples"] == "YES" and cells["General Information!E392"] is True
     assert cells["Environmental Disclosures!D316"] == "    20 01 08 - Non-Hazardous - Biodegradable kitchen and canteen waste" and cells["Environmental Disclosures!L318"] == 0.1
+    assert (cells["EnergyConsumptionFromFuels_RenewableEnergyMember"], cells["EnergyConsumptionFromFuels_NonRenewableEnergyMember"]) == (31, 279)
     # Things the copilot cannot fill honestly are listed, not guessed.
-    assert any("Fuel Converter" in item for item in plan.to_complete)
+    plan = et.build_plan({key: value for key, value in VALUES.items() if key != "B3.fuels_renewable_mwh"}, "Bakkerij De Zon", 2025)
+    assert any("B3 fuels" in item for item in plan.to_complete) and "EnergyConsumptionFromFuels_RenewableEnergyMember" not in plan.cells
 
 
 def test_values_outside_the_templates_lists_are_left_to_the_user():
@@ -142,10 +144,14 @@ def test_fill_changes_only_input_cells():
         before, after = original.read(name), filled.read(name)
         if before == after:
             continue
-        assert name == "xl/workbook.xml" or name.startswith("xl/worksheets/sheet"), name
+        assert name in ("xl/workbook.xml", "xl/calcChain.xml") or name.startswith("xl/worksheets/sheet"), name
         before, after = before.decode(), after.decode()
         for marker in ("<f", "<dataValidation ", "x14:dataValidation ", "<conditionalFormatting", "<definedName "):
-            assert before.count(marker) == after.count(marker), (name, marker)
+            typed_over = 2 if marker == "<f" and name.endswith("sheet5.xml") else 0  # fuel use in MWh, which the template leaves unlocked
+            assert before.count(marker) == after.count(marker) + typed_over, (name, marker)
+    # Excel calls a file damaged when its list of formulas names a cell without one.
+    listed = lambda archive: archive.read("xl/calcChain.xml").decode().count("<c ")  # noqa: E731
+    assert listed(original) - listed(filled) == 2 and '<c r="G14" i="1"/>' not in filled.read("xl/calcChain.xml").decode()
     assert 'fullCalcOnLoad="1"' in filled.read("xl/workbook.xml").decode()
 
     wb = load(data)
@@ -198,6 +204,7 @@ def test_template_formulas_compute_from_exported_inputs(tmp_path):
     general, env, social = wb["General Information"], wb["Environmental Disclosures"], wb["Social Disclosures"]
     assert (general["D9"].value, general["D13"].value) == ("2025-01-01", "2025-12-31")
     assert env["K12"].value == pytest.approx(420.5)  # electricity total = renewable + non-renewable
+    assert env["K14"].value == pytest.approx(310) and env["L12"].value in ("OK", "✅ OK")  # fuels, and the parts fit the total
     assert env["D303"].value == pytest.approx(300)  # water consumption = withdrawal - discharge
     assert social["D11"].value == 7  # temporary contracts = 42 employees - 35 permanent
     assert env["J416"].value == pytest.approx(0.2) and env["J417"].value == pytest.approx(23)  # hazardous and other waste, in tonnes

@@ -31,6 +31,43 @@ def test_a_shared_report_is_readable_without_an_account(client, auth, report_id)
     assert client.get(f"/api/reports/{report_id}/shares", headers=auth).json()[0]["visits"] == 1
 
 
+def test_a_link_for_a_customer_shows_only_what_the_value_chain_cap_allows(client, auth, report_id):
+    put = lambda code, **values: client.put(f"/api/reports/{report_id}/disclosures/{code}", json={"values": values}, headers=auth)  # noqa: E731
+    put("B1", employees="24", turnover_eur="2400000", certifications="Example label")
+    put("B3", electricity_mwh="180", fuels_mwh="420", scope1_tco2e="76", scope2_location_tco2e="54")
+    put("B6", water_withdrawal_m3="1350")
+    put("B9", recordable_accidents="1", accident_rate_basis="100", fatalities="0")
+    put("B10", minimum_wage_met="true", pay_gap_required="true", hourly_pay_male_eur="24", hourly_pay_female_eur="22", employees_covered="24", training_hours="310")
+    put("B11", convictions="2", fines_eur="5000")
+    link = client.post(f"/api/reports/{report_id}/shares", json={"recipient": "Customer", "scope": "cap"}, headers=auth).json()
+    assert link["scope"] == "cap"
+    for text in (client.get(path(link)).text, client.get(path(link) + "/report.md").text):
+        assert "value-chain cap" in text and "600 MWh" in text and "1,350 m3" in text and "4.17" in text and "12.9 hours per employee" in text
+        for kept_back in ("Example label", "420", "5,000", "Fatalities", "pay gap", "B11", "B2 "):
+            assert kept_back not in text, kept_back
+    assert client.get(path(link) + "/report.xlsx").status_code == 404  # the template holds the whole report
+
+    put("B1", employees="8")  # up to 10 employees a customer may ask for less: no energy, water or waste
+    small = client.get(path(link)).text
+    assert "1,350 m3" not in small and "MWh" not in small and "Number of employees" in small
+    put("B1", employees="")
+    assert "1,350 m3" not in client.get(path(link)).text  # an unknown size shows the least
+    assert client.post(f"/api/reports/{report_id}/shares", json={"scope": "everything"}, headers=auth).status_code == 422
+
+
+def test_an_older_database_gets_the_new_column(tmp_path):
+    from sqlalchemy import inspect, text
+
+    from app.db import Database
+
+    database = Database(f"sqlite:///{tmp_path}/old.db")
+    database.create_all()
+    with database.engine.begin() as connection:
+        connection.execute(text("ALTER TABLE share_links DROP COLUMN scope"))
+    database.create_all()
+    assert "scope" in {column["name"] for column in inspect(database.engine).get_columns("share_links")}
+
+
 def test_wrong_expired_and_withdrawn_links_look_the_same(client, auth, report_id):
     link, second = make_link(client, auth, report_id), make_link(client, auth, report_id)
     good = path(link)

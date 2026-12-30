@@ -17,6 +17,7 @@ from ..config import settings
 from ..models import Report, ShareLink
 
 DAYS = (7, 30, 90)
+SCOPES = {"full": "The whole report", "cap": "Only what a customer may ask for"}  # cap: Annex II, the value-chain cap
 MAX_ACTIVE = 10
 
 
@@ -41,12 +42,14 @@ def active(report: Report) -> list[ShareLink]:
     return sorted((link for link in report.share_links if is_open(link)), key=lambda link: link.id)
 
 
-def create(db: Session, report: Report, recipient: str, days: int) -> ShareLink:
+def create(db: Session, report: Report, recipient: str, days: int, scope: str = "full") -> ShareLink:
+    if scope not in SCOPES:
+        raise SharingError("Choose the whole report or only what a customer may ask for.")
     if days not in DAYS:
         raise SharingError(f"Choose {', '.join(map(str, DAYS[:-1]))} or {DAYS[-1]} days.")
     if len(active(report)) >= MAX_ACTIVE:
         raise SharingError(f"A report can have {MAX_ACTIVE} open links. Withdraw one first.")
-    link = ShareLink(recipient=" ".join(recipient.split())[:100], expires_at=datetime.now(UTC) + timedelta(days=days))
+    link = ShareLink(recipient=" ".join(recipient.split())[:100], scope=scope, expires_at=datetime.now(UTC) + timedelta(days=days))
     report.share_links.append(link)
     db.commit()
     db.refresh(link)

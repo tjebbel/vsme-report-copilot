@@ -113,7 +113,10 @@ def read_value(field: vsme.Field, raw: object) -> tuple[str | None, str | None, 
     if isinstance(raw, bool):
         raw = "yes" if raw else "no"
     if field.kind == "number" and isinstance(raw, (int, float)):
-        number, note = float(raw), None
+        try:
+            number, note = float(raw), None
+        except OverflowError:  # a JSON integer of hundreds of digits
+            return None, f"{field.label}: this number is too large", None
     else:
         text = _CONTROL.sub("", str(raw if raw is not None else "")).strip()
         if not text:
@@ -537,6 +540,37 @@ def disclosure_inputs(report: Report, code: str) -> tuple[list[str], list[str], 
     metrics = derived_metrics(report)
     derived = [metrics[k].text() for k in METRICS_BY_DISCLOSURE.get(disclosure.code, ()) if k in metrics]
     return lines, derived, [f.label for f in missing(v, disclosure)]
+
+
+def capped_sections(report: Report) -> list[tuple[vsme.Disclosure, list[tuple[str, str]]]]:
+    """The report cut down to the datapoints of the value-chain cap: (disclosure, [(label, value)]).
+
+    With an unknown headcount the company is treated as one with 10 employees or fewer, which shows least.
+    """
+    v, metrics, employees = values(report), derived_metrics(report), headcount(values(report))
+    allowed = vsme.CAP_ALWAYS | (vsme.CAP_FROM_11 if employees is not None and employees >= vsme.FROM_11 else {})
+    sections = []
+    for disclosure in vsme.BASIC_MODULE:
+        fields = {f.key: f for f in disclosure.fields}
+        found = []
+        for key in allowed.get(disclosure.code, ()):
+            if key in metrics:
+                found.append(tuple(metrics[key].text().split(": ", 1)))
+            elif key in fields and (value := v.get(f"{disclosure.code}.{key}")) is not None:
+                field = fields[key]
+                found.append((field.label, with_unit(format_number(float(value)) if field.kind == "number" else value, field.unit)))
+        if disclosure.code in allowed:
+            sections.append((disclosure, found))
+    return sections
+
+
+def capped_markdown(report: Report) -> str:
+    out = [f"# Sustainability data {report.year}: {report.company.name}", "",
+           "Limited to the datapoints a customer may ask a supplier for under the value-chain cap", "(Annex II of Delegated Regulation (EU) 2026/1560). Provided by the company, not audited.", ""]
+    for disclosure, found in capped_sections(report):
+        out += [f"## {disclosure.code} {disclosure.title}", ""]
+        out += ["| Datapoint | Value |", "|---|---|", *(f"| {_cell(label)} | {_cell(value)} |" for label, value in found), ""] if found else ["*Not reported.*", ""]
+    return "\n".join(out)
 
 
 def input_hash(report: Report, code: str, model: str) -> str:

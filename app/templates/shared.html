@@ -6,11 +6,16 @@
   <h2>{{ report.company.name }}: sustainability report {{ report.year }}</h2>
   <p>Basic Module of the EU Voluntary Standard (VSME) · {{ report.company.country }}{% if report.company.sector %} · {{ report.company.sector }}{% endif %}</p>
 </hgroup>
+{% if capped %}
+<p class="notice">The company shares these figures with you. They are limited to the datapoints a customer may ask a supplier for under the value-chain cap (Annex II of Delegated Regulation (EU) 2026/1560), were last changed on {{ updated.strftime('%-d %B %Y') }} and have not been audited. This link works until {{ expires.strftime('%-d %B %Y') }}.</p>
+<div class="toolbar"><a href="/shared/{{ token }}/report.md" role="button" class="secondary outline compact">Text (Markdown)</a></div>
+{% else %}
 <p class="notice">The company shares this report with you. It covers {{ overall }}% of the required datapoints and was last changed on {{ updated.strftime('%-d %B %Y') }}. The figures come from the company and have not been audited{% if drafted %}; the texts were drafted with AI assistance{% endif %}. This link works until {{ expires.strftime('%-d %B %Y') }}.</p>
 <div class="toolbar">
   <a href="/shared/{{ token }}/report.xlsx" role="button" class="secondary outline compact">EFRAG template (.xlsx)</a>
   <a href="/shared/{{ token }}/report.md" role="button" class="secondary outline compact">Text (Markdown)</a>
 </div>
+{% endif %}
 {% for s in sections %}
 <article>
   <header><strong>{{ s.d.code }} {{ s.d.title }}</strong></header>

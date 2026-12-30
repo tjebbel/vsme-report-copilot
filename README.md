@@ -22,7 +22,7 @@ Plans limit AI use per month, upgrades go through Stripe Checkout (test mode), e
 
 A report only helps an SME if the bank or customer can use it. For their own sustainability reporting, large companies may only ask SMEs in their value chain for the datapoints in Annex II of the Voluntary Standard (the value-chain cap), and EFRAG publishes a Digital Template in Excel, a licence-free XBRL taxonomy, and a converter that turns a filled template into machine-readable Inline XBRL, open source under the MIT licence, so software can build on them. Dutch banks have worked together since 2023 on uniform ESG data definitions, so that clients are not asked for the same data in different ways (the NVB's ESG Data project, run by SBR Nexus since 2025).
 
-So the copilot writes the company's Basic Module data into the official **VS Digital Template 2.0.1** (published 1 December 2026), cell by cell, under the XBRL element names EFRAG's converter reads. It fills every table of the Basic Module except subsidiaries, pollutants and the fuel converter, from the company identifier and the waste by European waste code to B11 fines, and lists what is left for Excel. The template only accepts its own lists, so the app translates: "Nederland" becomes "Netherlands (Kingdom of the)", and an SBI or NACE code becomes the full name of that class. What it cannot match, it leaves to the user. Values go straight into the sheet XML, because round-tripping the workbook through a spreadsheet library drops its dropdowns and checks. A CI job opens the export in LibreOffice, compares the totals and rates the template calculates with those of the app, and checks that the template marks no section as unfinished.
+So the copilot writes the company's Basic Module data into the official **VS Digital Template 2.0.1** (published 1 December 2026), cell by cell, under the XBRL element names EFRAG's converter reads. It fills every table of the Basic Module except subsidiaries and pollutants, from the company identifier and the waste by European waste code to B11 fines, and lists what is left for Excel. The template only accepts its own lists, so the app translates: "Nederland" becomes "Netherlands (Kingdom of the)", and an SBI or NACE code becomes the full name of that class. What it cannot match, it leaves to the user. Values go straight into the sheet XML, because round-tripping the workbook through a spreadsheet library drops its dropdowns and checks. A CI job opens the export in LibreOffice, compares the totals and rates the template calculates with those of the app, and checks that the template marks no section as unfinished.
 
 A filled template is still a spreadsheet. The last step, Inline XBRL, is what software can read, and for that the app calls [EFRAG's converter](https://github.com/EFRAG-EU/Digital-Template-to-XBRL-Converter) instead of a rewrite of it. LibreOffice first calculates the workbook, because the converter reads the results of formulas and a file written without Excel does not hold them yet. The [`inline xbrl`](.github/workflows/ixbrl.yml) workflow converts the export of a fictional bakery: **the XBRL validator in EFRAG's converter reports no errors or warnings on [the result](demo/sample-report.html)** ([see it as a page](https://tjebbe-vsme-report-copilot.static.hf.space/sample-report.html)). Valid is not the same as complete. The page also shows which sections the template marks as unfinished.
 
@@ -90,6 +90,7 @@ The JSON API is documented at `/docs` (OpenAPI).
 * **Cost is a first-class metric.** Every usage event stores input and output tokens and their cost at your configured prices, and every LLM call is a `gen_ai` span that any OpenTelemetry backend can show. The billing page shows the month's AI spend.
 * **Private by default.** Someone else's report returns 404, not 403, so ids cannot be probed. API keys and the session secret live in `.env`. Users can download everything stored about them and delete reports, companies or the whole account.
 * **Sessions end when they should.** A token carries a mark of the password it was issued under, so a password change logs out every other device and a deleted account's token opens nothing, without a session table.
+* **A customer gets less than a bank.** A share link shows either the whole report or only the datapoints of the value-chain cap: what a customer that reports under CSRD may ask a supplier for (Annex II of the regulation), and fewer still for a company with 10 employees or fewer. The mapping from Annex II to the fields is in [`app/vsme.py`](app/vsme.py); it follows a reading of the annex, not a legal review.
 * **A link is a key.** A share link carries a signature made with `SECRET_KEY`, so someone who reads the database cannot open reports with it. Wrong, expired and withdrawn links give the same page. The links stay out of the log and out of search engines, and the page a bank sees holds nothing about the account. Before sharing, the owner sees which checks are still open.
 * **Hardened pages.** Posts that another website triggers are refused by their `Sec-Fetch-Site` or `Origin` header, the Content-Security-Policy allows no inline scripts, login guesses are limited per address and per account, and an unknown email takes as long to refuse as a wrong password. Errors from the model provider go to the log, not to the page.
 * **Streaming that survives proxies.** Drafts are server-sent events over `fetch` and `POST` (a credit-spending action should not be a `GET`), with `X-Accel-Buffering: no` for nginx.
@@ -161,14 +162,14 @@ AUTH="Authorization: Bearer $TOKEN"
 curl -X POST localhost:8000/api/companies -H "$AUTH" -H 'content-type: application/json' -d '{"name": "Bakkerij De Korenschoof", "sector": "Bakery"}'
 curl -X POST localhost:8000/api/companies/1/reports -H "$AUTH" -H 'content-type: application/json' -d '{"year": 2026}'
 curl -X PUT localhost:8000/api/reports/1/disclosures/B3 -H "$AUTH" -H 'content-type: application/json' \
-     -d '{"values": {"electricity_mwh": "180", "fuels_mwh": "420,5", "scope1_tco2e": "76", "scope2_location_tco2e": "54"}}'
+     -d '{"values": {"electricity_mwh": "180", "fuels_mwh": "420,5", "fuels_renewable_mwh": "0", "scope1_tco2e": "76", "scope2_location_tco2e": "54"}}'
 curl -X PUT localhost:8000/api/reports/1/disclosures/B7 -H "$AUTH" -H 'content-type: application/json' \
      -d '{"values": {"circular_practices": "none", "waste": [{"type": "20 01 08", "amount": 14, "unit": "tonnes", "recycled_pct": 100, "reuse_pct": 0}]}}'
 curl -N -X POST localhost:8000/api/reports/1/disclosures/B3/draft -H "$AUTH"    # streams events
 curl -X PATCH localhost:8000/api/reports/1 -H "$AUTH" -H 'content-type: application/json' -d '{"language": "nl"}'   # Dutch drafts
 curl -o report.xlsx localhost:8000/api/reports/1/export.xlsx -H "$AUTH"          # EFRAG VS Digital Template
 curl -o report.zip localhost:8000/api/reports/1/export.xbrl.zip -H "$AUTH"       # Inline XBRL report package
-curl -X POST localhost:8000/api/reports/1/shares -H "$AUTH" -H 'content-type: application/json' -d '{"recipient": "My bank", "days": 30}'
+curl -X POST localhost:8000/api/reports/1/shares -H "$AUTH" -H 'content-type: application/json' -d '{"recipient": "My bank", "days": 30}'   # add "scope": "cap" for a customer: only the value-chain cap datapoints
 ```
 
 ## Tests
@@ -179,7 +180,7 @@ TEST_DATABASE_URL=postgresql+psycopg://user@host/db pytest  # the same suite on 
 ruff check .
 ```
 
-139 tests, without an API key: a scripted stand-in for the LLM drives streaming, the cache, the number check, quotas under parallel requests, rate limits, refunds on failure, the review agent's tool loop, Dutch drafts and the HTMX pages. [`tests/test_security.py`](tests/test_security.py) covers password guessing, session ends, cross-site posts, headers and odd input, [`tests/test_numbers_and_units.py`](tests/test_numbers_and_units.py) the reading of typed numbers, and [`tests/test_tables.py`](tests/test_tables.py) the fields with rows. The converter has a stand-in in the ordinary suite; the `inline xbrl` workflow runs the real one. Stripe webhooks are tested with signed, tampered, replayed and duplicate events. The EFRAG export is checked for structure (formulas, dropdowns and named ranges untouched) and, where LibreOffice is installed, for the template's own calculations. CI runs the suite on Python 3.12 and 3.13, against PostgreSQL 16, and the LibreOffice check.
+143 tests, without an API key: a scripted stand-in for the LLM drives streaming, the cache, the number check, quotas under parallel requests, rate limits, refunds on failure, the review agent's tool loop, Dutch drafts and the HTMX pages. [`tests/test_security.py`](tests/test_security.py) covers password guessing, session ends, cross-site posts, headers and odd input, [`tests/test_numbers_and_units.py`](tests/test_numbers_and_units.py) the reading of typed numbers, and [`tests/test_tables.py`](tests/test_tables.py) the fields with rows. The converter has a stand-in in the ordinary suite; the `inline xbrl` workflow runs the real one. Stripe webhooks are tested with signed, tampered, replayed and duplicate events. The EFRAG export is checked for structure (formulas, dropdowns and named ranges untouched) and, where LibreOffice is installed, for the template's own calculations. CI runs the suite on Python 3.12 and 3.13, against PostgreSQL 16, and the LibreOffice check.
 
 ## Trade-offs and what to change next
 
@@ -189,22 +190,22 @@ ruff check .
 * **Plain HTTPS calls to Stripe instead of the SDK.** Fewer dependencies and a webhook handler that is short enough to read in full, without the SDK's typed objects and automatic API versioning.
 * **EFRAG's converter as a separate program.** It is the reference implementation, so its verdict counts and new taxonomy versions come with an update. The price is a second environment, LibreOffice and about half a minute per report.
 * **Tables stored as JSON in one column.** A waste table is saved and validated as one datapoint, which keeps the model of the report simple. Questions across companies, such as all mixed waste in a sector, would need real tables.
-* **First in line:** a form for the fuel quantities of the template's converter sheet, whose heating values differ from the Dutch ones in the calculator, and a new demo recording with the current fields.
+* **Fuel in MWh, typed over the template's formula.** The template fills fuel use from its own converter sheet, with typical heating values that differ from the Dutch ones in the calculator. It leaves those two cells unlocked, so the export writes the company's own MWh there and the report shows one figure instead of two.
+* **First in line:** a new demo recording with the current fields.
 
 ## Limits
 
 * The energy calculator only knows the Dutch factors for 2025 and says so when a report covers another country or year. It uses direct (TTW) emissions and the average grid and heat-network factors; add newer or other lists in [`app/emissions.py`](app/emissions.py).
 * Stripe runs in test mode; live payments also need VAT handling, invoices and terms of service.
 * No email verification: an account works before the address is confirmed.
-* The tables are created at start-up. A change to an existing table needs a migration tool such as Alembic before the app holds data worth keeping.
+* The tables are created at start-up, and one added column is filled in by hand (`app/db.py`). A bigger change to an existing table needs a migration tool such as Alembic before the app holds data worth keeping.
 * Behind a reverse proxy, set `FORWARDED_ALLOW_IPS` to its address and `COOKIE_SECURE=true`; otherwise every visitor shares one IP address in the rate limits.
-* Only the Basic Module, in plain language, compared with the regulation but not reviewed by a lawyer. Subsidiaries, pollutants, fuels and omitted disclosures are entered in the template. Check the official text and EFRAG's validation sheet before filing.
+* Only the Basic Module, in plain language, compared with the regulation but not reviewed by a lawyer. Subsidiaries, pollutants and omitted disclosures are entered in the template. Check the official text and EFRAG's validation sheet before filing.
 * No vector database: drafting works from structured data, so it does not need retrieval. The [ESG RAG assistant](https://github.com/tjebbel/esg-rag-assistant) covers search over the standard's text.
 
 ## Ideas to extend
 
-* The Comprehensive Module (C1 to C9), and the remaining Basic Module tables (subsidiaries, pollutants, fuels).
-* A share link that shows only what the value-chain cap allows a customer to ask: the datapoints of Annex II.
+* The Comprehensive Module (C1 to C9), and the remaining Basic Module tables (subsidiaries, pollutants).
 * Usage-based billing with Stripe meters for AI drafts beyond the plan.
 * Ask the ESG RAG assistant for guidance next to each form.
 
