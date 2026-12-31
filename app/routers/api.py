@@ -276,7 +276,11 @@ def xbrl_report(request: Request, report: Report) -> ixbrl.Converted:
     plan = efrag_template.build_plan(reports.values(report), report.company.name, report.year)
     if f"{efrag_template.GENERAL}!E4" not in plan.cells:
         raise ixbrl.ConversionFailed("An XBRL report has to name the company by an identifier. Fill in the kind and the number under B1.")
-    return request.app.state.conversions.get(converter, efrag_template.fill(efrag_template.TEMPLATE, plan.cells), ixbrl.key_for(plan.cells))
+    before = efrag_template.previous_plan(report)
+    return request.app.state.conversions.get(
+        converter, efrag_template.fill(efrag_template.TEMPLATE, plan.cells), ixbrl.key_for(plan.cells, before and before.cells),
+        prior=efrag_template.fill(efrag_template.TEMPLATE, before.cells) if before else None,
+    )
 
 
 @router.get("/reports/{report_id}/export.xbrl.zip", dependencies=[Depends(limit_ai)])

@@ -2,6 +2,7 @@
 import json
 
 import pytest
+from conftest import events
 
 from app import vsme
 from app.services import reports, template_lists
@@ -99,3 +100,72 @@ def test_every_table_column_has_a_known_kind():
             assert (field.kind == "table") == bool(field.columns), field.key
             assert {c.kind for c in field.columns} <= {"number", "text", "choice", "country", "waste"}
     assert json.dumps(vsme.UNITS)
+
+
+def test_a_second_report_shows_the_figures_of_the_year_before(client, auth):
+    company = client.post("/api/companies", json={"name": "Bakkerij De Korenschoof", "sector": "Bakery", "country": "Netherlands"}, headers=auth).json()["id"]
+    first, second = (client.post(f"/api/companies/{company}/reports", json={"year": year}, headers=auth).json()["id"] for year in (2027, 2028))
+    put(client, auth, second, "B1", employees="24")
+    assert "| Datapoint | Value |" in client.get(f"/api/reports/{second}/export.md", headers=auth).text  # nothing filled in for 2027 yet
+    put(client, auth, first, "B1", employees="20", turnover_eur="5000000", legal_form="B.V.")
+    put(client, auth, first, "B3", electricity_mwh="400", electricity_renewable_mwh="100", fuels_mwh="300", fuels_renewable_mwh="30")
+    put(client, auth, first, "B9", recordable_accidents="1", accident_rate_basis="500")
+    put(client, auth, second, "B1", employees="24", turnover_eur="5500000", legal_form="B.V.")
+    put(client, auth, second, "B3", electricity_mwh="380", electricity_renewable_mwh="190", fuels_mwh="290", fuels_renewable_mwh="29", scope1_tco2e="50", scope2_location_tco2e="60")
+    put(client, auth, second, "B9", recordable_accidents="1", accident_rate_basis="100")
+
+    text = client.get(f"/api/reports/{second}/export.md", headers=auth).text
+    assert "| Datapoint | 2028 | 2027 |" in text and "| Number of employees | 24 headcount | 20 headcount |" in text
+    assert "190 MWh | 100 MWh |" in text and "29 MWh | 30 MWh |" in text  # two fields with nearly the same name stay apart
+    assert "| Scope 1 emissions | 50 tCO2e | not reported |" in text
+    assert "| GHG intensity (extra, the standard does not ask for it) |" in text  # a colon in a name would split the row in the wrong place
+    assert "| Legal form | B.V. |  |" in text  # only figures are compared
+    assert "25 (Rate of recordable accidents per 500 full-time workers) |" in text  # another basis last year is said, not hidden
+    assert "| Datapoint | Value |" in client.get(f"/api/reports/{first}/export.md", headers=auth).text
+
+
+def test_amounts_in_tables_are_compared_by_kind_not_by_row(client, auth):
+    company = client.post("/api/companies", json={"name": "Bakkerij De Korenschoof", "sector": "Bakery", "country": "Netherlands"}, headers=auth).json()["id"]
+    first, second = (client.post(f"/api/companies/{company}/reports", json={"year": year}, headers=auth).json()["id"] for year in (2027, 2028))
+    paper = {"type": "20 01 01", "amount": "3", "unit": "tonnes", "recycled_pct": "100", "reuse_pct": "0"}
+    put(client, auth, first, "B7", waste=WASTE)
+    put(client, auth, second, "B7", waste=[paper, {**WASTE[0], "amount": "12"}])
+    lines = client.get(f"/api/reports/{second}/export.md", headers=auth).text.splitlines()
+    kitchen, new, gone = (next(line for line in lines if code in line).split(" | ") for code in ("20 01 08", "20 01 01", "20 01 21"))
+    assert "Amount: 12 tonnes" in kitchen[1] and "Amount: 14 tonnes" in kitchen[2]  # another row last year
+    assert "3 tonnes" in new[1] and new[2] == "not reported |"
+    assert gone[1] == "not reported" and "200 kg" in gone[2]
+
+
+def test_confidential_sections_stay_in_the_app(client, auth, report_id):
+    put(client, auth, report_id, "B1", employees="24", turnover_eur="5000000")
+    put(client, auth, report_id, "B3", electricity_mwh="417", fuels_mwh="300", scope1_tco2e="50", scope2_location_tco2e="60")
+    events(client.post(f"/api/reports/{report_id}/disclosures/B3/draft", headers=auth))
+    before = client.get(f"/api/reports/{report_id}", headers=auth).json()["completeness"]["B3"]
+    checks = put(client, auth, report_id, "B1", employees="24", turnover_eur="5000000", omitted=[{"section": "B3 Energy"}])["checks"]
+    assert any(check.startswith("B3: the text was written before") for check in checks)
+    shares = [client.post(f"/api/reports/{report_id}/shares", json={"scope": scope}, headers=auth).json()["url"] for scope in ("full", "cap")]
+    paths = [path[path.index("/shared/"):] for path in shares]
+    pages = [client.get(p).text for path in paths for p in (path, f"{path}/report.md")] + [client.get(f"/api/reports/{report_id}/export.md", headers=auth).text]
+    for text in pages:
+        assert "417" not in text and "717" not in text and "50 tCO2e" in text
+    assert "Section: B3 Energy" in pages[-1]
+    report = client.get(f"/api/reports/{report_id}", headers=auth).json()
+    assert report["datapoints"]["B3.electricity_mwh"] == "417"  # kept for the company itself
+    assert (before["required"], report["completeness"]["B3"]["required"]) == (4, 2)
+    client.post(f"/api/reports/{report_id}/disclosures/B3/draft", headers=auth)
+    assert not any("the text was written before" in check for check in client.get(f"/api/reports/{report_id}", headers=auth).json()["checks"])
+
+
+def test_every_field_can_be_left_out_once():
+    known = {f"{d.code}.{f.key}" for d in vsme.BASIC_MODULE for f in d.fields}
+    listed = [key for keys, _ in vsme.OMITTABLE.values() for key in keys]
+    assert len(listed) == len(set(listed)) and known - set(listed) == {f"B1.{key}" for key in (
+        "reporting_option", "basis", "compliance_statement", "omitted", "identifier_scheme", "identifier")}
+
+
+def test_a_group_lists_its_subsidiaries(client, auth, report_id):
+    subsidiary = [{"name": "Voorbeeld Winkel B.V.", "address": "Voorbeeldstraat 1, Utrecht"}]
+    assert any("subsidiaries" in check for check in put(client, auth, report_id, "B1", basis="Consolidated")["checks"])
+    assert not any("subsidiaries" in check for check in put(client, auth, report_id, "B1", basis="Consolidated", subsidiaries=subsidiary)["checks"])
+    assert any("individual basis" in check for check in put(client, auth, report_id, "B1", basis="Individual", subsidiaries=subsidiary)["checks"])

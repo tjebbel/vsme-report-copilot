@@ -91,7 +91,7 @@ def unfinished_sections(workbook: Path) -> list[str]:
     with zipfile.ZipFile(workbook) as archive:
         sheets, _ = workbook_maps(archive)
         cells = read_cells(archive, sheets["Table of Contents & Validation"])
-    return [cells.get(f"B{row}", f"row {row}") for row in range(5, 80) if cells.get(f"C{row}", "").strip().upper() not in ("", "-", "OK", "✅ OK") and f"C{row}" in cells]
+    return [cells.get(f"B{row}", f"row {row}") for row in range(5, 80) if cells.get(f"C{row}", "").strip().upper() not in ("", "-", "OK", "✅ OK", "CLASSIFIED OR SENSITIVE INFORMATION") and f"C{row}" in cells]
 
 
 def _something(text: str | None) -> str | None:
@@ -102,6 +102,11 @@ def _something(text: str | None) -> str | None:
 def build_plan(report_values: dict[str, str], company_name: str, year: int) -> Plan:
     """Map the copilot's Basic Module datapoints to the template's input cells."""
     plan = Plan()
+    omitted = reports.omitted_sections(report_values)
+    report_values = reports.published(report_values)
+    for section in omitted:
+        for box in vsme.OMITTABLE[section][1]:
+            plan.put(f"template_checkbox_{box}", True, "B1", f"Left out as confidential: {section}")
 
     def num(key: str) -> float | None:
         return reports.number(report_values, key)
@@ -157,6 +162,13 @@ def build_plan(report_values: dict[str, str], company_name: str, year: int) -> P
                 plan.put(f"{GENERAL}!{column}{402 + n}", site[key], *(("B1", f"Site {n + 1}") if key == "address" else ()))
         else:
             plan.to_complete.append(f"B1 site {n + 1}: enter the street, postal code, city and country under B1")
+    if text("B1.basis") == "Consolidated":
+        subsidiaries = reports.rows(report_values, "B1.subsidiaries")
+        for n, subsidiary in enumerate(subsidiaries):
+            plan.put(f"{GENERAL}!D{288 + n}", subsidiary.get("name"), "B1", f"Subsidiary {n + 1}")
+            plan.put(f"{GENERAL}!E{288 + n}", subsidiary.get("address"))
+        if not subsidiaries and "B1 Subsidiaries" not in omitted:
+            plan.to_complete.append("B1 subsidiaries: list them with their registered addresses under B1")
     statement = text("B1.compliance_statement")
     plan.put("ExplicitStatementOfCompliance", statement, "B1", "Statement of compliance")
     if module and not statement:
@@ -295,6 +307,16 @@ def build_plan(report_values: dict[str, str], company_name: str, year: int) -> P
     return plan
 
 
+def previous_plan(report) -> Plan | None:
+    """Last year's workbook, for the comparatives in Inline XBRL. It names the company by this year's identifier."""
+    before = reports.previous_values(report)
+    if not before:
+        return None
+    now = reports.values(report)
+    same = {key: now[key] for key in ("B1.identifier_scheme", "B1.identifier") if key in now}
+    return build_plan(before | same, report.company.name, report.year - 1)
+
+
 def export(report, template: Path = TEMPLATE) -> tuple[bytes, Plan]:
     plan = build_plan(reports.values(report), report.company.name, report.year)
     return fill(template, plan.cells), plan
@@ -324,6 +346,8 @@ def _number(value: float) -> str:
 
 def _cell_xml(ref: str, style: str | None, value: object) -> str:
     s = f' s="{style}"' if style else ""
+    if value is None:
+        return f'<c r="{ref}"{s}/>'
     if isinstance(value, bool):
         return f'<c r="{ref}"{s} t="b"><v>{int(value)}</v></c>'
     if isinstance(value, (int, float)):

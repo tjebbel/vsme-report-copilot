@@ -56,6 +56,33 @@ CAP_FROM_11 = {
     "B7": ("circular_practices", "waste_hazardous", "waste_non_hazardous", "waste_diverted"),
 }
 
+# Sections a company may leave out as confidential (paragraph 22), as the template divides them: the fields of
+# each, and the names of its tick boxes on the template's validation sheet.
+OMITTABLE: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
+    "B1 Company profile (legal form, sector, balance sheet, turnover, employees, country)": (
+        ("B1.legal_form", "B1.nace_code", "B1.balance_sheet_total_eur", "B1.turnover_eur", "B1.employees", "B1.employee_counting", "B1.country"), ("b1_other_undertakings_information",)),
+    "B1 Subsidiaries": (("B1.subsidiaries",), ("b1_list_of_subsidiaries",)),
+    "B1 Certifications": (("B1.certifications",), ("b1_certifications_or_labels",)),
+    "B1 Sites": (("B1.sites",), ("b1_list_of_sites",)),
+    "B2 Practices, policies and future initiatives": (("B2.has_measures", "B2.measures", "B2.policies_public", "B2.targets"), ("b2_practices_policies_and_future_initiatives",)),
+    "B3 Energy": (("B3.electricity_mwh", "B3.electricity_renewable_mwh", "B3.fuels_mwh", "B3.fuels_renewable_mwh"), ("b3_total_energy_consumption", "b3_breakdown_of_energy_consumption")),
+    "B3 Greenhouse gas emissions": (("B3.scope1_tco2e", "B3.scope2_location_tco2e"), ("b3_estimated_ghg_emissions",)),
+    "B4 Pollution": (("B4.pollution_reporting_required", "B4.pollutants"), ("b4_pollution_of_air_water_and_soil",)),
+    "B5 Biodiversity": (("B5.has_sensitive_sites", "B5.nature_sites"), ("b5_sites_in_biodiversity_sensitive_areas",)),
+    "B6 Water withdrawal": (("B6.water_withdrawal_m3",), ("b6_water_withdrawal",)),
+    "B6 Water consumption": (("B6.water_intensive", "B6.water_consumption_m3", "B6.water_consumption_stress_m3"), ("b6_water_consumption",)),
+    "B7 Circular economy": (("B7.circular_practices",), ("b7_description_of_circular_economy_principles",)),
+    "B7 Waste": (("B7.waste",), ("b7_waste_generated",)),
+    "B7 Materials": (("B7.materials",), ("b7_annual_mass_flow_of_materials",)),
+    "B8 Contracts": (("B8.employees_permanent", "B8.employees_temporary"), ("b8_type_of_contract",)),
+    "B8 Gender": (("B8.employees_female", "B8.employees_male", "B8.employees_other"), ("b8_gender",)),
+    "B8 Countries": (("B8.by_country",), ("b8_country_of_employment",)),
+    "B9 Health and safety": (("B9.recordable_accidents", "B9.accident_rate_basis", "B9.fatalities"), ("b9_health_and_safety",)),
+    "B10 Pay and collective agreements": (("B10.minimum_wage_met", "B10.pay_gap_required", "B10.hourly_pay_male_eur", "B10.hourly_pay_female_eur", "B10.employees_covered"), ("b10_remuneration_and_collective_bargaining",)),
+    "B10 Training": (("B10.training_hours",), ("b10_number_annual_training_hours_per_employee",)),
+    "B11 Convictions and fines": (("B11.convictions", "B11.fines_eur"), ("b11_convitions_and_fines_for_corruption_and_bribery",)),  # the template's own spelling
+}
+
 # The standard marks B3, B6 and B7 as voluntary for companies with 10 employees or fewer.
 FROM_11 = 11
 
@@ -63,6 +90,9 @@ BASIC_MODULE: tuple[Disclosure, ...] = (
     Disclosure("B1", "Basis for preparation", "Reporting option, scope of the report and the company profile.", (
         Field("reporting_option", "Reporting option", "choice", choices=("A: Basic Module", "B: Basic and Comprehensive Module")),
         Field("basis", "Basis of the report", "choice", choices=("Individual", "Consolidated")),
+        Field("subsidiaries", "Subsidiaries in a consolidated report", "table", required=False, help="Only for a group.", columns=(
+            Field("name", "Name", "text"), Field("address", "Registered address", "text"),
+        )),
         Field("legal_form", "Legal form", "text"),
         Field("nace_code", "NACE sector code(s)", "text", help="Four digits, e.g. 10.71 for a bakery. The first four digits of a Dutch SBI code are the same."),
         Field("balance_sheet_total_eur", "Balance sheet total", unit="EUR"),
@@ -77,6 +107,9 @@ BASIC_MODULE: tuple[Disclosure, ...] = (
         Field("certifications", "Sustainability certifications or labels", "text", required=False),
         Field("compliance_statement", "Statement of compliance", "text", required=False,
               help="In your own words: that the report follows the Voluntary Standard, and which module. Only the company can state this."),
+        Field("omitted", "Sections left out because they are confidential", "table", required=False,
+              help="Only in exceptional cases, and to be checked again every year. The report says that the section is left out; what you filled in there stays out of the exports, shared links and drafts.",
+              columns=(Field("section", "Section", "choice", choices=tuple(OMITTABLE)),)),
         Field("identifier_scheme", "Kind of company identifier", "choice", required=False, choices=IDENTIFIERS,
               help="An XBRL report must name the company by one of these."),
         Field("identifier", "Company identifier", "text", required=False, help="E.g. the 20 characters of your LEI. The EU ID (EUID) is in the business register."),

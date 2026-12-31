@@ -182,9 +182,11 @@ def test_set_cell_inserts_missing_cells_and_rows_in_order():
 
 
 @pytest.mark.skipif(shutil.which("soffice") is None, reason="LibreOffice is not installed")
-def test_template_formulas_compute_from_exported_inputs(tmp_path):
+@pytest.mark.parametrize("group", [{}, {"B1.basis": "Consolidated", "B1.subsidiaries": json.dumps([{"name": "Voorbeeld Winkel B.V.", "address": "Voorbeeldstraat 1, Utrecht"}])},
+                                   {"B1.omitted": json.dumps([{"section": s} for s in vsme.OMITTABLE])}], ids=["company", "group", "all confidential"])
+def test_template_formulas_compute_from_exported_inputs(tmp_path, group):
     """Recalculate with LibreOffice: the template's own formulas must see our inputs."""
-    data = et.fill(et.TEMPLATE, et.build_plan(VALUES, "Bakkerij De Zon", 2025).cells)
+    data = et.fill(et.TEMPLATE, et.build_plan({**VALUES, **group}, "Bakkerij De Zon", 2025).cells)
     source = tmp_path / "export.xlsx"
     source.write_bytes(data)
     profile = tmp_path / "profile" / "user"
@@ -201,6 +203,13 @@ def test_template_formulas_compute_from_exported_inputs(tmp_path):
         check=True, capture_output=True, timeout=180,
     )
     wb = load((out / "export.xlsx").read_bytes(), data_only=True)
+    if "B1.omitted" in group:  # nothing is asked for, and nothing confidential is left behind
+        contents = wb["Table of Contents & Validation"]
+        assert all("SENSITIVE" in contents[f"C{row}"].value for row in range(11, 45) if contents[f"D{row}"].value is not None and row != 18)
+        # A warning that confidential data is still there comes only where the template counts its own constants and formulas.
+        assert [row for row in range(11, 45) if contents[f"F{row}"].value] == [13, 28, 39, 41]
+        assert et.unfinished_sections(out / "export.xlsx") == []
+        return
     general, env, social = wb["General Information"], wb["Environmental Disclosures"], wb["Social Disclosures"]
     assert (general["D9"].value, general["D13"].value) == ("2025-01-01", "2025-12-31")
     assert env["K12"].value == pytest.approx(420.5)  # electricity total = renewable + non-renewable
@@ -237,3 +246,14 @@ def test_api_export_and_summary(client, auth, report_id):
     wb = load(response.content)
     assert cell_value(wb, "NumberOfEmployees") == 42
     assert cell_value(wb, "General Information!D3") == "Bakkerij De Korenschoof"
+
+
+def test_subsidiaries_reach_the_template():
+    group = {**VALUES, "B1.basis": "Consolidated",
+             "B1.subsidiaries": json.dumps([{"name": "Voorbeeld Winkel B.V.", "address": "Voorbeeldstraat 1, Utrecht"}])}
+    plan = et.build_plan(group, "Bakkerij De Zon", 2027)
+    assert (plan.cells["General Information!D288"], plan.cells["General Information!E288"]) == ("Voorbeeld Winkel B.V.", "Voorbeeldstraat 1, Utrecht")
+    alone = et.build_plan({**group, "B1.basis": "Individual"}, "Bakkerij De Zon", 2027)
+    assert "General Information!D288" not in alone.cells
+    missing = et.build_plan({**VALUES, "B1.basis": "Consolidated"}, "Bakkerij De Zon", 2027)
+    assert any("subsidiaries" in item for item in missing.to_complete)

@@ -1,13 +1,15 @@
 """Inline XBRL through EFRAG's converter. Most tests use a stand-in for the converter; the last one runs the
 real thing when it is installed (IXBRL_CONVERTER, see app/services/ixbrl.py), as the `ixbrl` workflow does."""
 import io
+import json
 import os
 import re
+import shutil
 import sys
 import zipfile
 
 import pytest
-from test_efrag_export import VALUES, as_sent
+from test_efrag_export import VALUES, as_sent, cell_value, load
 
 from app.services import efrag_template as et
 from app.services import ixbrl
@@ -15,6 +17,7 @@ from app.services import ixbrl
 FAKE = '''
 import os, sys, zipfile, pathlib
 out = pathlib.Path(sys.argv[2])
+pathlib.Path(__file__).with_name("arguments").write_text(" ".join(sys.argv[3:]))
 assert "ANTHROPIC_API_KEY" not in os.environ and "SECRET_KEY" not in os.environ
 if "nothing" in pathlib.Path(__file__).with_name("mode").read_text():
     print("        Error   : Excel Parsing   : The report has no valid period. (Excel: 'General Information'!$D$9)")
@@ -67,6 +70,23 @@ def test_package_download_and_panel_share_one_conversion(client, auth, report_id
     assert len(converter[1]) == 2  # other data, another conversion
 
 
+def test_last_years_figures_go_along_without_what_is_confidential(client, auth, report_id, converter):
+    company = client.get(f"/api/reports/{report_id}", headers=auth).json()
+    fill_in(client, auth, report_id)
+    client.get(f"/api/reports/{report_id}/export.xbrl.zip", headers=auth)
+    assert (converter[0] / "arguments").read_text() == "" and company["year"] == 2026
+    owner = client.get("/api/companies", headers=auth).json()[0]["id"]
+    later = client.post(f"/api/companies/{owner}/reports", json={"year": 2027}, headers=auth).json()["id"]
+    client.put(f"/api/reports/{report_id}/disclosures/B11", json={"values": as_sent("B11")}, headers=auth)
+    fill_in(client, auth, later, omitted=[{"section": "B1 Sites"}])
+    assert client.get(f"/api/reports/{later}/export.xbrl.zip", headers=auth).status_code == 200
+    assert (converter[0] / "arguments").read_text().startswith("--prior ")
+    now, before = (load(data) for data in converter[1][-2:])
+    assert (now["General Information"]["D6"].value, before["General Information"]["D6"].value) == (2027, 2026)
+    assert cell_value(before, "NumberOfEmployees") == 42 and before["General Information"]["D402"].value is None
+    assert now["Table of Contents & Validation"]["D16"].value is True
+
+
 def test_reasons_reach_the_user(client, auth, report_id, converter):
     missing = client.get(f"/api/reports/{report_id}/export.xbrl.zip", headers=auth)
     assert missing.status_code == 422 and "identifier" in missing.json()["detail"] and converter[1] == []
@@ -88,9 +108,24 @@ def test_an_invalid_lei_is_noticed(client, auth, report_id):
     assert not any("LEI" in c for c in client.get(f"/api/reports/{report_id}", headers=auth).json()["checks"])
 
 
+@pytest.mark.skipif(shutil.which("soffice") is None, reason="LibreOffice is not installed")
+@pytest.mark.parametrize(("omitted", "listed"), [([], ["None"]), (["B1 Sites", "B3 Energy"], [
+    "B1 - List of site(s)", "B3 - Total Energy Consumption (in MWh)", "B3 - Breakdown of energy consumption (in MWh)"])])
+def test_the_converter_gets_a_workbook_without_errors(tmp_path, omitted, listed):
+    """Also from a LibreOffice that does not know XLOOKUP."""
+    values = VALUES | ({"B1.omitted": json.dumps([{"section": s} for s in omitted])} if omitted else {})
+    book = load(ixbrl.recalculate(et.fill(et.TEMPLATE, et.build_plan(values, "Bakkerij De Zon", 2025).cells), "soffice", tmp_path).read_bytes(), data_only=True)
+    assert [v for row in range(127, 173) if (v := book["General Information"][f"E{row}"].value)] == listed
+    assert not [cell.coordinate for sheet in book for row in sheet.iter_rows() for cell in row if str(cell.value).startswith("#N")]
+
+
 @pytest.mark.skipif("IXBRL_CONVERTER" not in os.environ, reason="EFRAG's converter is not installed")
-def test_efrags_converter_makes_a_valid_report():
-    result = ixbrl.convert(ixbrl.Converter.from_env(), et.fill(et.TEMPLATE, et.build_plan(VALUES, "Bakkerij De Zon", 2025).cells))
+@pytest.mark.parametrize("omitted", [[], ["B1 Sites", "B5 Biodiversity"]], ids=["complete", "confidential"])
+def test_efrags_converter_makes_a_valid_report(omitted):
+    """With last year's figures next to it, and once with confidential sections."""
+    now = VALUES | ({"B1.omitted": json.dumps([{"section": s} for s in omitted])} if omitted else {})
+    this_year, last_year = (et.fill(et.TEMPLATE, et.build_plan(v, "Bakkerij De Zon", year).cells) for v, year in ((now, 2026), (VALUES | {"B1.employees": "40"}, 2025)))
+    result = ixbrl.convert(ixbrl.Converter.from_env(), this_year, prior=last_year)
     print("\nproblems:", *result.problems, "\nunfinished:", *result.unfinished, sep="\n- ")
     assert result.valid
     html = result.html.decode()

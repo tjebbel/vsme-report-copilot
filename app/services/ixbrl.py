@@ -30,7 +30,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .efrag_template import unfinished_sections
+from .efrag_template import GENERAL, read_cells, set_cell, unfinished_sections, workbook_maps
 
 _one_at_a_time = threading.Semaphore(1)  # each run takes a processor and about a gigabyte of memory
 
@@ -95,21 +95,48 @@ def recalculate(xlsx: bytes, soffice: str, folder: Path, timeout: float = 180) -
     result = out / "report.xlsx"
     if not result.exists():
         raise ConversionFailed("The workbook could not be recalculated.")
+    _without_xlookup(result)
     return result
 
 
-def convert(converter: Converter, xlsx: bytes, timeout: float = 240) -> Converted:
+def _without_xlookup(workbook: Path) -> None:
+    """Two lists in the template use XLOOKUP, which LibreOffice has only since version 24.8. An older one leaves
+    '#NAME?' there, which the converter reports as an error. Fill in what the formulas would have found."""
+    with zipfile.ZipFile(workbook) as archive:
+        sheets, _ = workbook_maps(archive)
+        general, technical = sheets[GENERAL], sheets["Technical Sheet"]
+        if read_cells(archive, general).get("E128") != "#NAME?":
+            return
+        contents = read_cells(archive, sheets["Table of Contents & Validation"])
+        ticked = [contents[f"B{row}"] for row in range(5, 66) if contents.get(f"D{row}", "").upper() in ("1", "TRUE")] or ["None"]
+        xml = {name: archive.read(name).decode("utf-8") for name in (general, technical)}
+        for n, row in enumerate(range(127, 173)):  # the sections left out as confidential
+            xml[general] = set_cell(xml[general], f"E{row}", ticked[n] if n < len(ticked) else None, replace_formula=True)
+        for row in range(281, 330):  # texts that come from a separate Word file; this app never has those
+            xml[technical] = set_cell(xml[technical], f"B{row}", None, replace_formula=True)
+        files = [(item, xml[item.filename].encode("utf-8") if item.filename in xml else archive.read(item.filename)) for item in archive.infolist()]
+    with zipfile.ZipFile(workbook, "w", zipfile.ZIP_DEFLATED) as copy:
+        for item, data in files:
+            copy.writestr(item, data)
+
+
+def convert(converter: Converter, xlsx: bytes, prior: bytes | None = None, timeout: float = 240) -> Converted:
+    """`prior` is last year's workbook; its figures become the comparatives in the report."""
     if not _one_at_a_time.acquire(timeout=5):
         raise ConversionFailed("Another report is being converted. Try again in a minute.")
     try:
         with tempfile.TemporaryDirectory(prefix="ixbrl_") as tmp:
             folder = Path(tmp).resolve()
             workbook = recalculate(xlsx, converter.soffice, folder)
+            comparatives = []
+            if prior is not None:
+                (folder / "prior").mkdir()
+                comparatives = ["--prior", str(recalculate(prior, converter.soffice, folder / "prior"))]
             out = folder / "out"
             out.mkdir()
             try:
                 run = subprocess.run(
-                    [str(converter.python), str(converter.folder / "scripts" / "parse-and-ixbrl.py"), str(workbook), str(out)],
+                    [str(converter.python), str(converter.folder / "scripts" / "parse-and-ixbrl.py"), str(workbook), str(out), *comparatives],
                     capture_output=True, text=True, timeout=timeout, cwd=converter.folder, env=_environment(folder),
                 )
             except (subprocess.SubprocessError, OSError) as exc:
@@ -132,12 +159,12 @@ class Conversions:
     def __init__(self, keep: int = 20):
         self._keep, self._done, self._lock = keep, OrderedDict(), threading.Lock()
 
-    def get(self, converter: Converter, xlsx: bytes, key: str) -> Converted:
+    def get(self, converter: Converter, xlsx: bytes, key: str, prior: bytes | None = None) -> Converted:
         with self._lock:
             if key in self._done:
                 self._done.move_to_end(key)
                 return self._done[key]
-        result = convert(converter, xlsx)
+        result = convert(converter, xlsx, prior)
         with self._lock:
             self._done[key] = result
             while len(self._done) > self._keep:
@@ -145,8 +172,8 @@ class Conversions:
         return result
 
 
-def key_for(cells: Mapping[str, object]) -> str:
-    return hashlib.sha256(json.dumps(sorted(cells.items()), default=str).encode()).hexdigest()
+def key_for(cells: Mapping[str, object], prior: Mapping[str, object] | None = None) -> str:
+    return hashlib.sha256(json.dumps([sorted(cells.items()), sorted((prior or {}).items())], default=str).encode()).hexdigest()
 
 
 _LINE = re.compile(r"^\W*(Error|Warning|Info)\s*:\s*([\w ]+?)\s*:\s*(.+)$")

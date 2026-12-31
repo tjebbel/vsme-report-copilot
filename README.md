@@ -4,7 +4,7 @@
 
 ![tests](https://github.com/tjebbel/vsme-report-copilot/actions/workflows/ci.yml/badge.svg)
 
-**[See one recorded run on a fictional bakery](https://huggingface.co/spaces/Tjebbe/vsme-report-copilot)**: the inputs, the calculated metrics, eight drafted disclosures and the review that finds a planted inconsistency. It is a recording of 25 December made with [`scripts/record_demo.py`](scripts/record_demo.py) ([`demo/recording.json`](demo/recording.json)); the page does not call a model. The forms have changed since: see [the fields follow the law](#the-fields-follow-the-law-not-the-recommendation).
+**[See one recorded run on a fictional bakery](https://huggingface.co/spaces/Tjebbe/vsme-report-copilot)**: the inputs, the calculated metrics, eight drafted disclosures and the review that finds a planted inconsistency. It is a recording of 31 December made with [`scripts/record_demo.py`](scripts/record_demo.py) ([`demo/recording.json`](demo/recording.json)); the page does not call a model.
 
 Banks, investors and large customers ask SMEs for sustainability data, and since 2026 the EU Voluntary Standard (Delegated Regulation (EU) 2026/1560, formerly VSME) is the format those requests are meant to stay within. This app takes a company through the Basic Module, disclosures B1 to B11:
 
@@ -30,7 +30,7 @@ Plans limit AI use per month, upgrades go through Stripe Checkout (test mode), e
 
 A report only helps an SME if the bank or customer can use it. For their own sustainability reporting, large companies may only ask SMEs in their value chain for the datapoints in Annex II of the Voluntary Standard (the value-chain cap), and EFRAG publishes a Digital Template in Excel, a licence-free XBRL taxonomy, and a converter that turns a filled template into machine-readable Inline XBRL, open source under the MIT licence, so software can build on them. Dutch banks have worked together since 2023 on uniform ESG data definitions, so that clients are not asked for the same data in different ways (the NVB's ESG Data project, run by SBR Nexus since 2025).
 
-So the copilot writes the company's Basic Module data into the official **VS Digital Template 2.0.1** (published 1 December 2026), cell by cell, under the XBRL element names EFRAG's converter reads. It fills every table of the Basic Module except subsidiaries and pollutants, from the company identifier and the waste by European waste code to B11 fines, and lists what is left for Excel. The template only accepts its own lists, so the app translates: "Nederland" becomes "Netherlands (Kingdom of the)", and an SBI or NACE code becomes the full name of that class. What it cannot match, it leaves to the user. Values go straight into the sheet XML, because round-tripping the workbook through a spreadsheet library drops its dropdowns and checks. A CI job opens the export in LibreOffice, compares the totals and rates the template calculates with those of the app, and checks that the template marks no section as unfinished.
+So the copilot writes the company's Basic Module data into the official **VS Digital Template 2.0.1** (published 1 December 2026), cell by cell, under the XBRL element names EFRAG's converter reads. It fills every table of the Basic Module except pollutants, from the company identifier and the waste by European waste code to B11 fines, and lists what is left for Excel. The template only accepts its own lists, so the app translates: "Nederland" becomes "Netherlands (Kingdom of the)", and an SBI or NACE code becomes the full name of that class. What it cannot match, it leaves to the user. Values go straight into the sheet XML, because round-tripping the workbook through a spreadsheet library drops its dropdowns and checks. A CI job opens the export in LibreOffice, compares the totals and rates the template calculates with those of the app, and checks that the template marks no section as unfinished.
 
 A filled template is still a spreadsheet. The last step, Inline XBRL, is what software can read, and for that the app calls [EFRAG's converter](https://github.com/EFRAG-EU/Digital-Template-to-XBRL-Converter) instead of a rewrite of it. LibreOffice first calculates the workbook, because the converter reads the results of formulas and a file written without Excel does not hold them yet. The [`inline xbrl`](.github/workflows/ixbrl.yml) workflow converts the export of a fictional bakery: **the XBRL validator in EFRAG's converter reports no errors or warnings on [the result](demo/sample-report.html)** ([see it as a page](https://tjebbe-vsme-report-copilot.static.hf.space/sample-report.html)). Valid is not the same as complete. The page also shows which sections the template marks as unfinished.
 
@@ -48,7 +48,11 @@ The first version of the forms was based on the VSME recommendation of 2025. Del
 | B10 | Training hours by gender; pay gap from 150 employees | Average training hours per employee; pay gap only if the law already asks for it |
 | B3, B6, B7 | For every company | Voluntary up to 10 employees |
 
-The recorded demo of 25 December still shows the earlier fields.
+On 31 December 2026 three points from the general rules (paragraphs 14, 22 and 27) were added:
+
+* **Last year's figures.** From the second report on they stand next to this year's, in the Markdown export and, through EFRAG's converter, in the Inline XBRL report. Waste, materials and countries are compared by kind, not by row. EFRAG's Excel template has no column for the previous year.
+* **Subsidiaries.** A group lists them with their registered addresses.
+* **Confidential sections.** A company can leave a section out. The report says so and the box in EFRAG's template is ticked, while what was filled in stays in the app: not in an export, a shared link or a new draft.
 
 ## What research says about the problem
 
@@ -188,7 +192,7 @@ TEST_DATABASE_URL=postgresql+psycopg://user@host/db pytest  # the same suite on 
 ruff check .
 ```
 
-148 tests, without an API key: a scripted stand-in for the LLM drives streaming, the cache, the number check, quotas under parallel requests, rate limits, refunds on failure, the review agent's tool loop, Dutch drafts and the HTMX pages. [`tests/test_security.py`](tests/test_security.py) covers password guessing, session ends, cross-site posts, headers and odd input, [`tests/test_numbers_and_units.py`](tests/test_numbers_and_units.py) the reading of typed numbers, and [`tests/test_tables.py`](tests/test_tables.py) the fields with rows. The converter has a stand-in in the ordinary suite; the `inline xbrl` workflow runs the real one. Stripe webhooks are tested with signed, tampered, replayed and duplicate events. The EFRAG export is checked for structure (formulas, dropdowns and named ranges untouched) and, where LibreOffice is installed, for the template's own calculations. CI runs the suite on Python 3.12 and 3.13, against PostgreSQL 16, and the LibreOffice check.
+160 tests, without an API key: a scripted stand-in for the LLM drives streaming, the cache, the number check, quotas under parallel requests, rate limits, refunds on failure, the review agent's tool loop, Dutch drafts and the HTMX pages. [`tests/test_security.py`](tests/test_security.py) covers password guessing, session ends, cross-site posts, headers and odd input, [`tests/test_numbers_and_units.py`](tests/test_numbers_and_units.py) the reading of typed numbers, and [`tests/test_tables.py`](tests/test_tables.py) the fields with rows. The converter has a stand-in in the ordinary suite; the `inline xbrl` workflow runs the real one. Stripe webhooks are tested with signed, tampered, replayed and duplicate events. The EFRAG export is checked for structure (formulas, dropdowns and named ranges untouched) and, where LibreOffice is installed, for the template's own calculations. CI runs the suite on Python 3.12 and 3.13, against PostgreSQL 16, and the LibreOffice check.
 
 ## Trade-offs and what to change next
 
@@ -199,7 +203,6 @@ ruff check .
 * **EFRAG's converter as a separate program.** It is the reference implementation, so its verdict counts and new taxonomy versions come with an update. The price is a second environment, LibreOffice and about half a minute per report.
 * **Tables stored as JSON in one column.** A waste table is saved and validated as one datapoint, which keeps the model of the report simple. Questions across companies, such as all mixed waste in a sector, would need real tables.
 * **Fuel in MWh, typed over the template's formula.** The template fills fuel use from its own converter sheet, with typical heating values that differ from the Dutch ones in the calculator. It leaves those two cells unlocked, so the export writes the company's own MWh there and the report shows one figure instead of two.
-* **First in line:** a new demo recording with the current fields.
 
 ## Limits
 
@@ -208,7 +211,7 @@ ruff check .
 * No email verification: an account works before the address is confirmed.
 * The tables are created at start-up, and one added column is filled in by hand (`app/db.py`). A bigger change to an existing table needs a migration tool such as Alembic before the app holds data worth keeping.
 * Behind a reverse proxy, set `FORWARDED_ALLOW_IPS` to its address and `COOKIE_SECURE=true`; otherwise every visitor shares one IP address in the rate limits.
-* Only the Basic Module, in plain language, compared with the regulation but not reviewed by a lawyer. Subsidiaries, pollutants and omitted disclosures are entered in the template. Check the official text and EFRAG's validation sheet before filing.
+* Only the Basic Module, in plain language, compared with the regulation but not reviewed by a lawyer. Pollutants are entered in the template. Check the official text and EFRAG's validation sheet before filing.
 * No vector database: drafting works from structured data, so it does not need retrieval. The [ESG RAG assistant](https://github.com/tjebbel/esg-rag-assistant) covers search over the standard's text.
 
 ## Ideas to extend

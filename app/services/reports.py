@@ -6,7 +6,7 @@ import json
 import math
 import re
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -314,23 +314,39 @@ def headcount(report_values: dict[str, str]) -> int | None:
     return None if employees is None else int(employees)
 
 
-def required_fields(disclosure: vsme.Disclosure, employees: int | None) -> list[vsme.Field]:
-    """Some datapoints are voluntary for very small companies. As long as the headcount is unknown, all count."""
-    return [f for f in disclosure.fields if f.required and (employees is None or employees >= f.min_employees)]
+def omitted_sections(report_values: Mapping[str, str]) -> list[str]:
+    """The sections the company leaves out as confidential."""
+    chosen = [row.get("section", "") for row in rows(report_values, "B1.omitted")]
+    return [section for section in vsme.OMITTABLE if section in chosen]
+
+
+def omitted_keys(report_values: Mapping[str, str]) -> set[str]:
+    return {key for section in omitted_sections(report_values) for key in vsme.OMITTABLE[section][0]}
+
+
+def published(report_values: dict[str, str]) -> dict[str, str]:
+    """What may leave the app: everything except the confidential sections."""
+    hidden = omitted_keys(report_values)
+    return {key: value for key, value in report_values.items() if key not in hidden} if hidden else report_values
+
+
+def required_fields(disclosure: vsme.Disclosure, report_values: Mapping[str, str]) -> list[vsme.Field]:
+    """Some datapoints are voluntary for very small companies. As long as the headcount is unknown, all count.
+    A section that is left out as confidential is not missing."""
+    employees, hidden = headcount(report_values), omitted_keys(report_values)
+    return [f for f in disclosure.fields if f.required and (employees is None or employees >= f.min_employees) and f"{disclosure.code}.{f.key}" not in hidden]
 
 
 def missing(report_values: dict[str, str], disclosure: vsme.Disclosure) -> list[vsme.Field]:
-    employees = headcount(report_values)
-    return [f for f in required_fields(disclosure, employees) if f"{disclosure.code}.{f.key}" not in report_values]
+    return [f for f in required_fields(disclosure, report_values) if f"{disclosure.code}.{f.key}" not in report_values]
 
 
 def completeness(report: Report) -> dict[str, tuple[int, int]]:
     """Per disclosure: (required fields filled, required fields)."""
     report_values = values(report)
-    employees = headcount(report_values)
     result = {}
     for disclosure in vsme.BASIC_MODULE:
-        required = required_fields(disclosure, employees)
+        required = required_fields(disclosure, report_values)
         filled = sum(1 for f in required if f"{disclosure.code}.{f.key}" in report_values)
         result[disclosure.code] = (filled, len(required))
     return result
@@ -362,7 +378,7 @@ def metrics(v: dict[str, str]) -> dict[str, Metric]:
         result["ghg_total"] = Metric("Gross Scope 1 and 2 emissions", gross, "tCO2e")
         turnover = number(v, "B1.turnover_eur")
         if turnover:
-            result["ghg_intensity"] = Metric("GHG intensity (extra: the standard does not ask for it)", round(gross / (turnover / 1_000_000), 2), "tCO2e per million EUR turnover")
+            result["ghg_intensity"] = Metric("GHG intensity (extra, the standard does not ask for it)", round(gross / (turnover / 1_000_000), 2), "tCO2e per million EUR turnover")
     female, male = number(v, "B8.employees_female"), number(v, "B8.employees_male")
     if female is not None and male is not None:
         people = female + male + (number(v, "B8.employees_other") or 0)
@@ -446,6 +462,12 @@ def rule_checks(report: Report) -> list[str]:
     for row in rows(v, "B5.nature_sites"):
         if not 1 <= float(row["site"]) <= sites or not float(row["site"]).is_integer():
             issues.append(f"B5: site {format_number(float(row['site']))} is not a row in the list of sites in B1, which has {sites}.")
+    if v.get("B1.basis") == "Consolidated" and not rows(v, "B1.subsidiaries") and "B1.subsidiaries" not in omitted_keys(v):
+        issues.append("B1: a consolidated report lists the subsidiaries with their registered addresses.")
+    if v.get("B1.basis") == "Individual" and rows(v, "B1.subsidiaries"):
+        issues.append("B1: subsidiaries are listed, but the report is on an individual basis.")
+    if omitted_sections(v) and (old := [code for code, draft in _latest(report.drafts).items() if _outdated(report, draft)]):
+        issues.append(f"{', '.join(old)}: the text was written before the data or the confidential sections changed, so it stays out of the exports and shared links. Write it again.")
     if v.get("B5.has_sensitive_sites") == "yes" and not rows(v, "B5.nature_sites"):
         issues.append("B5: name the sites in or near a biodiversity-sensitive area, and that area.")
     if v.get("B2.has_measures") == "yes" and not rows(v, "B2.measures"):
@@ -522,29 +544,81 @@ def _factor(key: str) -> str:
 # ----------------------------------------------------------------------------- AI inputs and export
 
 
+@dataclass
+class Line:
+    key: str
+    label: str
+    value: str
+    before: str = ""  # how this figure reads next to the figure of a later year; empty for what is not a figure
+
+    @property
+    def text(self) -> str:
+        return f"{self.label}: {self.value}"
+
+
+# Tables with amounts, which are compared with last year per type of waste, material or country (their first column).
+COMPARED_TABLES = ("waste", "materials", "by_country")
+
+
 def disclosure_inputs(report: Report, code: str) -> tuple[list[str], list[str], list[str]]:
-    """(data lines, derived metric lines, missing labels) for one disclosure."""
+    """(data lines, derived metric lines, missing labels) for one disclosure. Confidential sections are not in it."""
+    lines, derived = _lines(published(values(report)), code)
+    return [line.text for line in lines], [line.text for line in derived], [f.label for f in missing(values(report), vsme.get(code))]
+
+
+def _lines(v: dict[str, str], code: str) -> tuple[list[Line], list[Line]]:
     disclosure = vsme.get(code)
-    v = values(report)
     lines = []
     for field in disclosure.fields:
         key = f"{disclosure.code}.{field.key}"
         if key in v:
             value = v[key]
             if field.kind == "table":
-                lines += [f"{field.label}, row {n}: {row_text(field, row)}" for n, row in enumerate(rows(v, key), start=1)]
+                lines += _table_lines(field, key, rows(v, key))
                 continue
             if field.kind == "number":
                 value = format_number(float(value))
-            lines.append(f"{field.label}: {with_unit(value, field.unit)}")
+            value = with_unit(value, field.unit)
+            lines.append(Line(key, field.label, value, value if field.kind == "number" else ""))
     b1 = vsme.get("B1")
     for key in CONTEXT_FROM_B1.get(disclosure.code, ()):
         field = next(f for f in b1.fields if f.key == key)
         if f"B1.{key}" in v:
-            lines.append(f"{field.label} (from B1): {with_unit(format_number(float(v[f'B1.{key}'])), field.unit)}")
-    metrics = derived_metrics(report)
-    derived = [metrics[k].text() for k in METRICS_BY_DISCLOSURE.get(disclosure.code, ()) if k in metrics]
-    return lines, derived, [f.label for f in missing(v, disclosure)]
+            value = with_unit(format_number(float(v[f"B1.{key}"])), field.unit)
+            lines.append(Line(f"B1.{key}", f"{field.label} (from B1)", value, value))
+    calculated = metrics(v)
+    derived = []
+    for key in METRICS_BY_DISCLOSURE.get(disclosure.code, ()):
+        if key in calculated:
+            label, value = calculated[key].text().split(": ", 1)
+            derived.append(Line(key, label, value, value))
+    return lines, derived
+
+
+def _table_lines(field: vsme.Field, key: str, table: list[Row]) -> list[Line]:
+    result, seen = [], {}
+    for n, row in enumerate(table, start=1):
+        line = Line(f"{key}.{n}", f"{field.label}, row {n}", row_text(field, row))
+        if field.key in COMPARED_TABLES:  # last year this material may have been on another row
+            name = row.get(field.columns[0].key, "").strip().casefold()
+            seen[name] = seen.get(name, 0) + 1
+            line.key, line.before = f"{key}.{name}.{seen[name]}", line.value
+        result.append(line)
+    return result
+
+
+def with_previous_year(lines: list[Line], before: list[Line]) -> list[tuple[str, str, str]]:
+    """(label, value, last year's value). The standard asks for comparatives of figures from the second report on."""
+    known = {line.key: line for line in before}
+    result = []
+    for line in lines:
+        old = known.pop(line.key, None)
+        previous = "" if not line.before else old.before if old else "not reported"
+        if old and line.before and old.label.split(", row ")[0] != line.label.split(", row ")[0]:  # e.g. accidents per 500 workers last year and per 100 this year
+            previous += f" ({old.label})"
+        result.append((line.label, line.value, previous))
+    # What was reported last year and is not in this year's report, such as a type of waste that is gone.
+    return result + [(line.label.split(", row ")[0], "not reported", line.before) for line in known.values() if line.before]
 
 
 def capped_sections(report: Report) -> list[tuple[vsme.Disclosure, list[tuple[str, str]]]]:
@@ -552,15 +626,16 @@ def capped_sections(report: Report) -> list[tuple[vsme.Disclosure, list[tuple[st
 
     With an unknown headcount the company is treated as one with 10 employees or fewer, which shows least.
     """
-    v, metrics, employees = values(report), derived_metrics(report), headcount(values(report))
+    v = published(values(report))
+    metrics_, employees = metrics(v), headcount(values(report))
     allowed = vsme.CAP_ALWAYS | (vsme.CAP_FROM_11 if employees is not None and employees >= vsme.FROM_11 else {})
     sections = []
     for disclosure in vsme.BASIC_MODULE:
         fields = {f.key: f for f in disclosure.fields}
         found = []
         for key in allowed.get(disclosure.code, ()):
-            if key in metrics:
-                found.append(tuple(metrics[key].text().split(": ", 1)))
+            if key in metrics_:
+                found.append(tuple(metrics_[key].text().split(": ", 1)))
             elif key in fields and (value := v.get(f"{disclosure.code}.{key}")) is not None:
                 field = fields[key]
                 found.append((field.label, with_unit(format_number(float(value)) if field.kind == "number" else value, field.unit)))
@@ -585,8 +660,35 @@ def input_hash(report: Report, code: str, model: str) -> str:
 
 
 def latest_drafts(session: Session, report: Report) -> dict[str, Draft]:
-    drafts = session.scalars(select(Draft).where(Draft.report_id == report.id).order_by(Draft.created_at)).all()
-    return {d.disclosure: d for d in drafts}  # later drafts overwrite earlier ones
+    return _latest(session.scalars(select(Draft).where(Draft.report_id == report.id)))
+
+
+def _latest(drafts: Iterable[Draft]) -> dict[str, Draft]:
+    return {d.disclosure: d for d in sorted(drafts, key=lambda d: d.id)}  # later drafts overwrite earlier ones
+
+
+def _outdated(report: Report, draft: Draft) -> bool:
+    return draft.input_hash != input_hash(report, draft.disclosure, draft.model)
+
+
+def published_drafts(session: Session, report: Report) -> dict[str, Draft]:
+    """The drafts for an export or a shared link. With confidential sections, a text from before the last change
+    stays out: it may still mention them."""
+    drafts = latest_drafts(session, report)
+    return {code: d for code, d in drafts.items() if not _outdated(report, d)} if omitted_sections(values(report)) else drafts
+
+
+def previous_report(report: Report) -> Report | None:
+    return next((r for r in report.company.reports if r.year == report.year - 1 and r.datapoints), None)
+
+
+def previous_values(report: Report) -> dict[str, str]:
+    """Last year's data for the comparatives, without what is confidential this year or was last year."""
+    previous = previous_report(report)
+    if previous is None:
+        return {}
+    hidden = omitted_keys(values(report))
+    return {key: value for key, value in published(values(previous)).items() if key not in hidden}
 
 
 def file_slug(name: str) -> str:
@@ -602,7 +704,8 @@ def _cell(text: str) -> str:
 
 def export_markdown(session: Session, report: Report) -> str:
     company = report.company
-    drafts = latest_drafts(session, report)
+    drafts = published_drafts(session, report)
+    current, previous = published(values(report)), previous_values(report)
     out = [
         f"# Sustainability report {report.year}: {company.name}",
         "",
@@ -616,7 +719,12 @@ def export_markdown(session: Session, report: Report) -> str:
         if draft:
             out += [draft.text.strip(), ""]
         lines, derived, gaps = disclosure_inputs(report, disclosure.code)
-        if lines or derived:
+        if previous and (lines or derived):
+            pairs = zip(_lines(current, disclosure.code), _lines(previous, disclosure.code), strict=True)
+            out += [f"| Datapoint | {report.year} | {report.year - 1} |", "|---|---|---|"]
+            out += ["| {} | {} | {} |".format(*map(_cell, row)) for now, before in pairs for row in with_previous_year(now, before)]
+            out.append("")
+        elif lines or derived:
             out += ["| Datapoint | Value |", "|---|---|"]
             out += ["| {} | {} |".format(*map(_cell, line.split(": ", 1))) for line in lines + derived]
             out.append("")

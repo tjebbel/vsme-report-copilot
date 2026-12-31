@@ -54,7 +54,6 @@ def default_year(today: date | None = None) -> int:
 def card(report: Report, code: str, drafts: dict, saved: reports.Saved | None = None, form: dict | None = None) -> dict:
     disclosure = vsme.get(code)
     report_values = reports.values(report)
-    employees = reports.headcount(report_values)
     filled, required = reports.completeness(report)[disclosure.code]
     errors, notes = (saved.errors, saved.notes) if saved else ({}, {})
     values = {f.key: report_values.get(f"{disclosure.code}.{f.key}", "") for f in disclosure.fields}
@@ -64,7 +63,7 @@ def card(report: Report, code: str, drafts: dict, saved: reports.Saved | None = 
         if field.kind == "table":
             filled_in = reports.typed_rows(field, form or {}) if field.key in errors else reports.rows(report_values, f"{disclosure.code}.{field.key}")
             tables[field.key] = filled_in[: vsme.MAX_ROWS] + [{}] * max(1, 2 - len(filled_in))  # always room for one more, also without JavaScript
-    required_keys = {f.key for f in reports.required_fields(disclosure, employees)}
+    required_keys = {f.key for f in reports.required_fields(disclosure, report_values)}
     return {
         "d": disclosure,
         "filled": filled,
@@ -324,7 +323,7 @@ def shared_page(token: str, request: Request, db: Session = Depends(get_db)):
     if link.scope == "cap":
         sections = [{"d": disclosure, "rows": found, "gaps": [], "text": ""} for disclosure, found in reports.capped_sections(report)]
         return render(request, "shared.html", None, report=report, sections=sections, capped=True, token=token, expires=link.expires_at, updated=updated, minimal=True)
-    drafts = reports.latest_drafts(db, report)
+    drafts = reports.published_drafts(db, report)
     sections = []
     for disclosure in vsme.BASIC_MODULE:
         lines, derived, gaps = reports.disclosure_inputs(report, disclosure.code)
