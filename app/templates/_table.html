@@ -14,7 +14,7 @@
           </select>
         {% else %}
           <input name="{{ f.key }}.{{ n }}.{{ col.key }}" value="{{ value }}" aria-label="{{ col.label }}" autocomplete="off" maxlength="4000"
-            {%- if col.kind == 'number' %} inputmode="decimal"{% elif col.kind == 'waste' %} list="list-waste" placeholder="e.g. 20 01 08"{% elif col.kind == 'country' %} list="list-countries"{% endif %}>
+            {%- if col.kind == 'number' %} inputmode="decimal"{% elif col.kind == 'waste' %} list="list-waste" placeholder="e.g. 20 01 08"{% elif col.kind == 'country' %} list="list-countries"{% elif f.key == 'pollutants' and col.key == 'name' %} list="list-pollutants" placeholder="e.g. Ammonia (NH3)"{% endif %}>
           {% if col.kind == 'waste' and c.waste_name(value) %}<small>{{ c.waste_name(value) }}</small>{% endif %}
         {% endif %}
         </td>

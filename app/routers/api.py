@@ -348,8 +348,9 @@ def stream_draft(report_id: int, code: str, request: Request, user: User = Depen
         raise HTTPException(503, str(exc)) from None
 
     lines, derived, gaps = reports.disclosure_inputs(report, disclosure.code)
+    sector, country = ("", "country not given") if reports.profile_is_confidential(report) else (report.company.sector, report.company.country)
     draft_request = DraftRequest(
-        report.company.name, report.company.sector, report.company.country, report.year, disclosure.code, lines, derived, gaps, report.language
+        report.company.name, sector, country, report.year, disclosure.code, lines, derived, gaps, report.language
     )
     digest = reports.input_hash(report, disclosure.code, model)
     headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}

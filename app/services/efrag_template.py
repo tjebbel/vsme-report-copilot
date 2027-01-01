@@ -30,6 +30,7 @@ from .template_lists import (
     enumeration,
     nace,
     plain,
+    pollutant,
     read_cells,
     split_ref,
     wastes,
@@ -97,6 +98,30 @@ def unfinished_sections(workbook: Path) -> list[str]:
 def _something(text: str | None) -> str | None:
     """None for an empty answer and for 'none', 'geen' and the like, which describe nothing."""
     return None if text is None or plain(text) in ("", "none", "no", "nothing", "n a", "na", "nvt", "geen", "nee", "niet van toepassing", "not applicable") else text
+
+
+def _pollution(plan: Plan, pollutants: list[dict[str, str]], link: str | None) -> None:
+    """A link to a public report, or the amounts: pollutants on the European list in the first hundred rows, others below."""
+    amounts = [row for row in pollutants if any(key in row for key in reports.POLLUTANT_AMOUNTS)]
+    plan.put(f"{ENVIRONMENT}!G68", True, "B4", "Already reports pollutant emissions")
+    if link and reports.is_link(link):
+        plan.put("PubliclyAvailableDisclosure", True)
+        plan.put("URLOrLinkToThePubliclyAvailableDisclosure", link, "B4", "Link to the public report on pollutants")
+        return
+    plan.put("PubliclyAvailableDisclosure", False)
+    if len(amounts) < len(pollutants) or not amounts:
+        plan.to_complete.append("B4 pollution: enter the pollutants with their amounts, or a link to the public report, under B4")
+    if amounts:
+        plan.put(f"{ENVIRONMENT}!C72", vsme.UNITS["kg"])
+    listed, other = 74, 174
+    for row in amounts:
+        name = pollutant(row["name"])
+        n = listed if name else other
+        listed, other = listed + bool(name), other + (not name)
+        plan.put(f"{ENVIRONMENT}!D{n}", name or row["name"], "B4", f"Pollutant: {row['name'][:60]}")
+        for column, key in (("G", "air_kg"), ("J", "water_kg"), ("K", "soil_kg")):
+            if key in row:
+                plan.put(f"{ENVIRONMENT}!{column}{n}", float(row[key]))
 
 
 def build_plan(report_values: dict[str, str], company_name: str, year: int) -> Plan:
@@ -214,7 +239,7 @@ def build_plan(report_values: dict[str, str], company_name: str, year: int) -> P
     plan.put("GrossLocationBasedScope2GreenhouseGasEmissions", num("B3.scope2_location_tco2e"), "B3", "Gross location-based Scope 2 emissions (tCO2e)")
 
     if report_values.get("B4.pollution_reporting_required") == "yes":
-        plan.to_complete.append("B4 pollution: enter pollutants and amounts in the template's pollution table")
+        _pollution(plan, reports.rows(report_values, "B4.pollutants"), text("B4.public_report"))
     nature = reports.rows(report_values, "B5.nature_sites") if report_values.get("B5.has_sensitive_sites") == "yes" else []
     if report_values.get("B5.has_sensitive_sites") == "yes":
         plan.put(f"{ENVIRONMENT}!G189", True, "B5", "Has sites in or near a biodiversity-sensitive area")

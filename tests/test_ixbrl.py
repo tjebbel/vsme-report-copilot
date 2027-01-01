@@ -124,7 +124,7 @@ def test_the_converter_gets_a_workbook_without_errors(tmp_path, omitted, listed)
 def test_efrags_converter_makes_a_valid_report(omitted):
     """With last year's figures next to it, and once with confidential sections."""
     now = VALUES | ({"B1.omitted": json.dumps([{"section": s} for s in omitted])} if omitted else {})
-    this_year, last_year = (et.fill(et.TEMPLATE, et.build_plan(v, "Bakkerij De Zon", year).cells) for v, year in ((now, 2026), (VALUES | {"B1.employees": "40"}, 2025)))
+    this_year, last_year = (et.fill(et.TEMPLATE, et.build_plan(v, "Bakkerij De Zon", year).cells) for v, year in ((now, 2026), (VALUES | {"B3.scope1_tco2e": "60"}, 2025)))
     result = ixbrl.convert(ixbrl.Converter.from_env(), this_year, prior=last_year)
     print("\nproblems:", *result.problems, "\nunfinished:", *result.unfinished, sep="\n- ")
     assert result.valid

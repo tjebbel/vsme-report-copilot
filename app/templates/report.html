@@ -34,6 +34,7 @@
 <div id="review"></div>
 
 <datalist id="list-waste" hx-get="/lists/waste" hx-trigger="load"></datalist>
+<datalist id="list-pollutants" hx-get="/lists/pollutants" hx-trigger="load"></datalist>
 <datalist id="list-countries" hx-get="/lists/countries" hx-trigger="load"></datalist>
 {% for c in cards %}
   {% include "_card.html" %}

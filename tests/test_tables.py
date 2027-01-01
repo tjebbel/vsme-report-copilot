@@ -115,6 +115,9 @@ def test_a_second_report_shows_the_figures_of_the_year_before(client, auth):
     put(client, auth, second, "B9", recordable_accidents="1", accident_rate_basis="100")
 
     text = client.get(f"/api/reports/{second}/export.md", headers=auth).text
+    link = client.post(f"/api/reports/{second}/shares", json={}, headers=auth).json()["url"]
+    page = client.get(link[link.index("/shared/"):]).text
+    assert '<th scope="col">2027</th>' in page and '<td class="long">20 headcount</td>' in page
     assert "| Datapoint | 2028 | 2027 |" in text and "| Number of employees | 24 headcount | 20 headcount |" in text
     assert "190 MWh | 100 MWh |" in text and "29 MWh | 30 MWh |" in text  # two fields with nearly the same name stay apart
     assert "| Scope 1 emissions | 50 tCO2e | not reported |" in text
@@ -137,6 +140,22 @@ def test_amounts_in_tables_are_compared_by_kind_not_by_row(client, auth):
     assert gone[1] == "not reported" and "200 kg" in gone[2]
 
 
+@pytest.mark.parametrize(("rows", "message"), [
+    ([{"name": "ammonia", "air_kg": "12,5"}], None), ([{"name": "ammonia"}], "enter the amount"),
+    ([{"name": "ammonia", "air_kg": "1"}, {"name": "NH3", "water_kg": "2"}], "Ammonia (NH3) occurs twice"),
+    ([{"name": f"Substance {n}", "air_kg": "1"} for n in range(12)], "room for 11"),
+])
+def test_pollutants_are_checked_against_the_european_list(client, auth, report_id, rows, message):
+    saved = put(client, auth, report_id, "B4", pollution_reporting_required="yes", pollutants=rows)
+    assert message in saved["errors"].get("pollutants", "") if message else saved["errors"] == {}
+    assert any(check.startswith("B4: give either") for check in saved["checks"]) is bool(message)
+    if message is None:
+        assert client.get(f"/api/reports/{report_id}", headers=auth).json()["datapoints"]["B4.pollutants"] == [{"name": "Ammonia (NH3)", "air_kg": "12.5"}]
+        both = put(client, auth, report_id, "B4", pollution_reporting_required="yes", pollutants=rows, public_report="report.pdf")["checks"]
+        assert any("not both" in check for check in both) and any("has to start with" in check for check in both)
+        assert "Ammonia (NH3)" in client.get("/lists/pollutants", headers=auth).text
+
+
 def test_confidential_sections_stay_in_the_app(client, auth, report_id):
     put(client, auth, report_id, "B1", employees="24", turnover_eur="5000000")
     put(client, auth, report_id, "B3", electricity_mwh="417", fuels_mwh="300", scope1_tco2e="50", scope2_location_tco2e="60")
@@ -155,6 +174,17 @@ def test_confidential_sections_stay_in_the_app(client, auth, report_id):
     assert (before["required"], report["completeness"]["B3"]["required"]) == (4, 2)
     client.post(f"/api/reports/{report_id}/disclosures/B3/draft", headers=auth)
     assert not any("the text was written before" in check for check in client.get(f"/api/reports/{report_id}", headers=auth).json()["checks"])
+
+
+def test_a_confidential_profile_hides_country_and_sector(client, auth, report_id, llm):
+    put(client, auth, report_id, "B1", employees="24", country="Netherlands", omitted=[{"section": next(iter(vsme.OMITTABLE))}])
+    put(client, auth, report_id, "B2", has_measures="no")
+    for scope in ("full", "cap"):
+        link = client.post(f"/api/reports/{report_id}/shares", json={"scope": scope}, headers=auth).json()["url"]
+        page = client.get(link[link.index("/shared/"):]).text
+        assert "Bakery" not in page and "Netherlands" not in page and "24 headcount" not in page
+    client.post(f"/api/reports/{report_id}/disclosures/B2/draft", headers=auth)
+    assert "sector not given, country not given" in str(llm.calls[-1])
 
 
 def test_every_field_can_be_left_out_once():

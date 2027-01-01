@@ -67,7 +67,7 @@ OMITTABLE: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "B2 Practices, policies and future initiatives": (("B2.has_measures", "B2.measures", "B2.policies_public", "B2.targets"), ("b2_practices_policies_and_future_initiatives",)),
     "B3 Energy": (("B3.electricity_mwh", "B3.electricity_renewable_mwh", "B3.fuels_mwh", "B3.fuels_renewable_mwh"), ("b3_total_energy_consumption", "b3_breakdown_of_energy_consumption")),
     "B3 Greenhouse gas emissions": (("B3.scope1_tco2e", "B3.scope2_location_tco2e"), ("b3_estimated_ghg_emissions",)),
-    "B4 Pollution": (("B4.pollution_reporting_required", "B4.pollutants"), ("b4_pollution_of_air_water_and_soil",)),
+    "B4 Pollution": (("B4.pollution_reporting_required", "B4.pollutants", "B4.public_report"), ("b4_pollution_of_air_water_and_soil",)),
     "B5 Biodiversity": (("B5.has_sensitive_sites", "B5.nature_sites"), ("b5_sites_in_biodiversity_sensitive_areas",)),
     "B6 Water withdrawal": (("B6.water_withdrawal_m3",), ("b6_water_withdrawal",)),
     "B6 Water consumption": (("B6.water_intensive", "B6.water_consumption_m3", "B6.water_consumption_stress_m3"), ("b6_water_consumption",)),
@@ -132,7 +132,11 @@ BASIC_MODULE: tuple[Disclosure, ...] = (
     )),
     Disclosure("B4", "Pollution of air, water and soil", "Only when the company already reports pollutants by law or under an environmental management system.", (
         Field("pollution_reporting_required", "Already reports pollutant emissions by law or under an EMS", "bool"),
-        Field("pollutants", "Pollutants and amounts (or a link to the public report)", "text", required=False),
+        Field("pollutants", "Pollutants in the year", "table", required=False, help="Only if you already report them. Fill in at least one amount per pollutant.", columns=(
+            Field("name", "Pollutant", "text"), Field("air_kg", "To air", unit="kg", required=False),
+            Field("water_kg", "To water", unit="kg", required=False), Field("soil_kg", "To soil", unit="kg", required=False),
+        )),
+        Field("public_report", "Or a link to the public report that has them", "text", required=False, help="E.g. your environmental report. Then the table is not needed."),
     )),
     Disclosure("B5", "Biodiversity", "Sites in or near biodiversity-sensitive areas.", (
         Field("has_sensitive_sites", "Has sites in or near a biodiversity-sensitive area, such as Natura 2000", "bool"),

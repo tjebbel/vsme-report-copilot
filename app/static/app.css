@@ -77,6 +77,7 @@ fieldset.table-field table { margin-bottom: 0.4rem; }
 fieldset.table-field th, fieldset.table-field td { padding: 0.2rem 0.4rem 0.2rem 0; border: 0; vertical-align: top; background: none; }
 fieldset.table-field th { font-size: 0.85rem; font-weight: 500; }
 fieldset.table-field input, fieldset.table-field select { margin: 0; padding: 0.3rem 0.6rem; height: auto; min-width: 7rem; }
+fieldset.table-field input[list="list-pollutants"] { min-width: 14rem; }
 fieldset.table-field select { padding-right: 2.2rem; }
 fieldset.table-field td.row-number { padding-top: 0.55rem; width: 1.5rem; }
 fieldset.table-field > small { display: block; margin-top: 0.35rem; }

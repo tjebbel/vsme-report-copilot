@@ -103,6 +103,15 @@ def country(raw: str) -> str | None:
 
 
 @cache
+def pollutant(raw: str) -> str | None:
+    """'ammonia' or 'NH3' -> the template's 'Ammonia (NH3)'. None for a pollutant that is not on the European list."""
+    for name in enumeration("enum_ListPollutants"):
+        if name != "Other pollutant" and plain(raw) and plain(raw) in (plain(name), plain(name.split("(")[0]), *(plain(part) for part in re.findall(r"\(([^()]*)\)", name))):
+            return name
+    return None
+
+
+@cache
 def nace(raw: str) -> tuple[list[str], list[str]]:
     """(the template's names for the sector codes in a text, codes it does not know).
 

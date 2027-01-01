@@ -29,6 +29,8 @@ VALUES = {
                             {"address": "Voorbeeldlaan 2", "postal_code": "0000 AB", "city": "Zeist", "country": "Netherlands (Kingdom of the)"}]),
     "B2.has_measures": "yes", "B2.policies_public": "no", "B2.targets": "20% less gas per kilogram of bread by 2028.",
     "B2.measures": json.dumps([{"topic": "Climate change", "description": "Heat recovery on the ovens."}, {"topic": "Business conduct", "description": "Code of conduct."}]),
+    "B4.pollution_reporting_required": "yes",
+    "B4.pollutants": json.dumps([{"name": "Ammonia (NH3)", "air_kg": "12.5"}, {"name": "Example substance", "water_kg": "3", "soil_kg": "0.5"}]),
     "B5.has_sensitive_sites": "yes", "B5.nature_sites": json.dumps([{"site": "2", "area": "Example nature area", "location": "Near the area"}]),
     "B7.circular_practices": "Unsold bread goes to a farm as feed.",
     "B7.waste": json.dumps([{"type": "20 01 08", "amount": "14", "unit": "tonnes", "recycled_pct": "100", "reuse_pct": "0"},
@@ -182,7 +184,8 @@ def test_set_cell_inserts_missing_cells_and_rows_in_order():
 
 
 @pytest.mark.skipif(shutil.which("soffice") is None, reason="LibreOffice is not installed")
-@pytest.mark.parametrize("group", [{}, {"B1.basis": "Consolidated", "B1.subsidiaries": json.dumps([{"name": "Voorbeeld Winkel B.V.", "address": "Voorbeeldstraat 1, Utrecht"}])},
+@pytest.mark.parametrize("group", [{}, {"B1.basis": "Consolidated", "B1.subsidiaries": json.dumps([{"name": "Voorbeeld Winkel B.V.", "address": "Voorbeeldstraat 1, Utrecht"}]),
+                                    "B4.public_report": "https://example.org/report", "B4.pollutants": ""},
                                    {"B1.omitted": json.dumps([{"section": s} for s in vsme.OMITTABLE])}], ids=["company", "group", "all confidential"])
 def test_template_formulas_compute_from_exported_inputs(tmp_path, group):
     """Recalculate with LibreOffice: the template's own formulas must see our inputs."""
@@ -246,6 +249,17 @@ def test_api_export_and_summary(client, auth, report_id):
     wb = load(response.content)
     assert cell_value(wb, "NumberOfEmployees") == 42
     assert cell_value(wb, "General Information!D3") == "Bakkerij De Korenschoof"
+
+
+def test_pollutants_reach_the_template():
+    cells = et.build_plan(VALUES, "Bakkerij De Zon", 2027).cells
+    sheet = "Environmental Disclosures!"
+    assert (cells[f"{sheet}D74"], cells[f"{sheet}G74"], cells[f"{sheet}C72"]) == ("Ammonia (NH3)", 12.5, "kilograms (kg)")
+    assert (cells[f"{sheet}D174"], cells[f"{sheet}J174"], cells[f"{sheet}K174"]) == ("Example substance", 3, 0.5)  # not on the European list
+    linked = et.build_plan({**VALUES, "B4.public_report": "www.example.org/report"}, "Bakkerij De Zon", 2027).cells
+    assert linked["PubliclyAvailableDisclosure"] is True and f"{sheet}D74" not in linked
+    old = et.build_plan({**VALUES, "B4.pollutants": "About 12 kg of ammonia"}, "Bakkerij De Zon", 2027)  # from before it was a table
+    assert any("B4 pollution" in item for item in old.to_complete) and f"{sheet}D74" not in old.cells
 
 
 def test_subsidiaries_reach_the_template():

@@ -76,8 +76,8 @@ def card(report: Report, code: str, drafts: dict, saved: reports.Saved | None = 
         "errors": errors,
         "notes": notes,
         "opened": bool(errors or notes),
-        "carriers": emissions.CARRIERS,
-        "factor_year": emissions.FACTOR_YEAR,
+        "carriers": emissions.carriers(report.year),
+        "factor_year": emissions.factor_year(report.year),
         "factor_source": emissions.FACTOR_SOURCE,
     }
 
@@ -319,17 +319,19 @@ def shared_page(token: str, request: Request, db: Session = Depends(get_db)):
     link = shared_link(db, token)
     report = link.report
     sharing.count_visit(db, link)
+    profile_hidden = reports.profile_is_confidential(report)
     updated = max([report.updated_at, *(dp.updated_at for dp in report.datapoints), *(d.created_at for d in report.drafts)], key=lambda t: t.replace(tzinfo=None))
     if link.scope == "cap":
         sections = [{"d": disclosure, "rows": found, "gaps": [], "text": ""} for disclosure, found in reports.capped_sections(report)]
-        return render(request, "shared.html", None, report=report, sections=sections, capped=True, token=token, expires=link.expires_at, updated=updated, minimal=True)
+        return render(request, "shared.html", None, report=report, sections=sections, capped=True, profile_hidden=profile_hidden, token=token, expires=link.expires_at, updated=updated, minimal=True)
     drafts = reports.published_drafts(db, report)
     sections = []
     for disclosure in vsme.BASIC_MODULE:
-        lines, derived, gaps = reports.disclosure_inputs(report, disclosure.code)
+        gaps = reports.disclosure_inputs(report, disclosure.code)[2]
         draft = drafts.get(disclosure.code)
-        sections.append({"d": disclosure, "rows": [line.split(": ", 1) for line in lines + derived], "gaps": gaps, "text": draft.text if draft else ""})
+        sections.append({"d": disclosure, "rows": reports.compared_rows(report, disclosure.code), "gaps": gaps, "text": draft.text if draft else ""})
     return render(request, "shared.html", None, report=report, sections=sections, overall=reports.overall_completeness(report),
+                  profile_hidden=profile_hidden, previous_year=report.year - 1 if reports.previous_values(report) else None,
                   token=token, expires=link.expires_at, updated=updated, drafted=bool(drafts), minimal=True)
 
 
@@ -389,6 +391,8 @@ def suggestions(name: str, request: Request, user: User = Depends(web_user)):
     """Options for the text boxes that only take a value from an official list."""
     if name == "waste":
         options = [(code, full.strip().split(" - ", 1)[-1]) for code, (full, _) in template_lists.wastes().items()]
+    elif name == "pollutants":
+        options = [(pollutant, "") for pollutant in template_lists.enumeration("enum_ListPollutants") if pollutant != "Other pollutant"]
     elif name == "countries":
         options = [(country, "") for country in template_lists.enumeration("enum_ListCountriesName")]
     else:
@@ -404,7 +408,7 @@ async def energy_calculator(report_id: int, request: Request, user: User = Depen
     report = owned_report(db, user, report_id)
     form = await request.form()
     quantities, errors = {}, []
-    for carrier in emissions.CARRIERS:
+    for carrier in emissions.carriers(report.year):
         value, error = reports.parse_value(vsme.Field(carrier.key, carrier.label), str(form.get(carrier.key) or ""))
         if error:
             errors.append(error)
@@ -414,8 +418,8 @@ async def energy_calculator(report_id: int, request: Request, user: User = Depen
         errors.append("Fill in at least one quantity.")
     return render(
         request, "_calculator.html", user, report=report, error="; ".join(errors),
-        result=None if errors else emissions.calculate(quantities), fmt=reports.format_number,
-        factor_year=emissions.FACTOR_YEAR, factor_country=emissions.FACTOR_COUNTRY,
+        result=None if errors else emissions.calculate(quantities, report.year), fmt=reports.format_number,
+        factor_year=emissions.factor_year(report.year), factor_country=emissions.FACTOR_COUNTRY,
     )
 
 

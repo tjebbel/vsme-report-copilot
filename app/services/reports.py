@@ -229,7 +229,22 @@ def _check_countries(table: list[Row]) -> list[str]:
     return [f"{name} occurs twice; use one row per country" for name in sorted({c for c in names if names.count(c) > 1})]
 
 
-TABLE_CHECKS = {"waste": _check_waste, "by_country": _check_countries}
+OTHER_POLLUTANTS = 11  # rows in the template for pollutants that are not on the European list
+POLLUTANT_AMOUNTS = ("air_kg", "water_kg", "soil_kg")
+
+
+def _check_pollutants(table: list[Row]) -> list[str]:
+    for row in table:
+        row["name"] = template_lists.pollutant(row["name"]) or row["name"]
+    errors = [f"Row {n}: enter the amount to air, water or soil" for n, r in enumerate(table, start=1) if not any(key in r for key in POLLUTANT_AMOUNTS)]
+    names = [r["name"] for r in table]
+    errors += [f"{name} occurs twice; use one row per pollutant" for name in sorted({c for c in names if names.count(c) > 1})]
+    if (others := sum(template_lists.pollutant(name) is None for name in names)) > OTHER_POLLUTANTS:
+        errors.append(f"{others} pollutants are not on the European list; the template has room for {OTHER_POLLUTANTS}. Check their spelling against the suggestions")
+    return errors
+
+
+TABLE_CHECKS = {"pollutants": _check_pollutants, "waste": _check_waste, "by_country": _check_countries}
 
 
 def row_text(field: vsme.Field, row: Row) -> str:
@@ -322,6 +337,11 @@ def omitted_sections(report_values: Mapping[str, str]) -> list[str]:
 
 def omitted_keys(report_values: Mapping[str, str]) -> set[str]:
     return {key for section in omitted_sections(report_values) for key in vsme.OMITTABLE[section][0]}
+
+
+def profile_is_confidential(report: Report) -> bool:
+    """Then the country and sector the company was registered with stay out of shared pages and drafts too."""
+    return "B1.country" in omitted_keys(values(report))
 
 
 def published(report_values: dict[str, str]) -> dict[str, str]:
@@ -434,6 +454,11 @@ def _differs(a: float, b: float) -> bool:
     return not math.isclose(a, b, rel_tol=1e-9, abs_tol=1e-9)
 
 
+def is_link(text: str) -> bool:
+    """The three beginnings the template accepts."""
+    return text.lower().startswith(("https://", "http://", "www."))
+
+
 def rule_checks(report: Report) -> list[str]:
     """Deterministic consistency checks, shown for free on the report page."""
     v = values(report)
@@ -453,7 +478,7 @@ def rule_checks(report: Report) -> list[str]:
         issues.append("B3: Scope 1 emissions without any fuel use; check refrigerant leaks or the fuel figure.")
     if (number(v, "B3.electricity_mwh") or 0) > 0 and number(v, "B3.scope2_location_tco2e") == 0:
         issues.append("B3: location-based Scope 2 is zero although electricity is used; it uses the grid average, also with a green contract.")
-    issues += unit_checks(v)
+    issues += unit_checks(v, report.year)
     if v.get("B1.identifier_scheme") == "LEI" and "B1.identifier" in v and not valid_lei(v["B1.identifier"]):
         issues.append("B1: the LEI is not valid. It has 20 characters, and its last two check the rest; compare it with your registration.")
     issues += _workforce_checks(v, employees)
@@ -468,6 +493,16 @@ def rule_checks(report: Report) -> list[str]:
         issues.append("B1: subsidiaries are listed, but the report is on an individual basis.")
     if omitted_sections(v) and (old := [code for code, draft in _latest(report.drafts).items() if _outdated(report, draft)]):
         issues.append(f"{', '.join(old)}: the text was written before the data or the confidential sections changed, so it stays out of the exports and shared links. Write it again.")
+    pollutants, link = rows(v, "B4.pollutants"), v.get("B4.public_report")
+    if v.get("B4.pollution_reporting_required") == "yes":
+        if bool(pollutants) == bool(link):
+            issues.append("B4: give either the pollutants with their amounts or a link to the public report" + (", not both." if link else "."))
+        elif any(not any(key in row for key in POLLUTANT_AMOUNTS) for row in pollutants):
+            issues.append("B4: enter each pollutant on its own row, with its amount to air, water or soil in kilograms.")
+        if link and not is_link(link):
+            issues.append("B4: the link to the public report has to start with https://, http:// or www.")
+    elif pollutants or link:
+        issues.append("B4: pollutants are filled in, but the first question is not answered with yes, so they stay out of EFRAG's template.")
     if v.get("B5.has_sensitive_sites") == "yes" and not rows(v, "B5.nature_sites"):
         issues.append("B5: name the sites in or near a biodiversity-sensitive area, and that area.")
     if v.get("B2.has_measures") == "yes" and not rows(v, "B2.measures"):
@@ -514,21 +549,21 @@ MAX_FUEL_T_PER_MWH = 0.5
 MAX_GRID_T_PER_MWH = 1.2
 
 
-def unit_checks(v: dict[str, str]) -> list[str]:
+def unit_checks(v: dict[str, str], year: int = 2025) -> list[str]:
     """Mistakes of a factor of a thousand: kWh typed as MWh, kilograms as tonnes, turnover in thousands."""
     issues = []
     fuels, scope1 = number(v, "B3.fuels_mwh"), number(v, "B3.scope1_tco2e")
     if fuels and scope1 is not None:
         intensity = scope1 / fuels
         if intensity > MAX_FUEL_T_PER_MWH:
-            issues.append(f"B3: Scope 1 is {format_number(intensity)} tCO2e per MWh of fuel; natural gas gives about {_factor('gas_m3')}. "
+            issues.append(f"B3: Scope 1 is {format_number(intensity)} tCO2e per MWh of fuel; natural gas gives about {_factor('gas_m3', year)}. "
                           "Check the units, or explain other sources such as refrigerants or processes.")
         elif 0 < intensity < 0.02 and not number(v, "B3.fuels_renewable_mwh"):
-            issues.append(f"B3: Scope 1 is only {format_number(intensity)} tCO2e per MWh of fuel; natural gas gives about {_factor('gas_m3')}. "
+            issues.append(f"B3: Scope 1 is only {format_number(intensity)} tCO2e per MWh of fuel; natural gas gives about {_factor('gas_m3', year)}. "
                           "Check whether fuel use was entered in kWh, or whether most of it is purchased heat.")
     electricity, scope2 = number(v, "B3.electricity_mwh"), number(v, "B3.scope2_location_tco2e")
     if electricity and scope2 is not None and scope2 / electricity > MAX_GRID_T_PER_MWH:
-        issues.append(f"B3: Scope 2 is {format_number(scope2 / electricity)} tCO2e per MWh of electricity; the Dutch grid average is {_factor('electricity_kwh')}. "
+        issues.append(f"B3: Scope 2 is {format_number(scope2 / electricity)} tCO2e per MWh of electricity; the Dutch grid average is {_factor('electricity_kwh', year)}. "
                       "Check whether emissions were entered in kilograms.")
     turnover, employees = number(v, "B1.turnover_eur"), number(v, "B1.employees")
     if turnover and employees and turnover / employees < 1000:
@@ -536,8 +571,8 @@ def unit_checks(v: dict[str, str]) -> list[str]:
     return issues
 
 
-def _factor(key: str) -> str:
-    carrier = next(c for c in emissions.CARRIERS if c.key == key)
+def _factor(key: str, year: int) -> str:
+    carrier = next(c for c in emissions.carriers(year) if c.key == key)
     return format_number(round(carrier.kg_co2e_per_unit / (carrier.mj_per_unit / 3.6), 2))
 
 
@@ -556,8 +591,8 @@ class Line:
         return f"{self.label}: {self.value}"
 
 
-# Tables with amounts, which are compared with last year per type of waste, material or country (their first column).
-COMPARED_TABLES = ("waste", "materials", "by_country")
+# Tables with amounts, which are compared with last year per pollutant, type of waste, material or country (their first column).
+COMPARED_TABLES = ("pollutants", "waste", "materials", "by_country")
 
 
 def disclosure_inputs(report: Report, code: str) -> tuple[list[str], list[str], list[str]]:
@@ -621,6 +656,16 @@ def with_previous_year(lines: list[Line], before: list[Line]) -> list[tuple[str,
     return result + [(line.label.split(", row ")[0], "not reported", line.before) for line in known.values() if line.before]
 
 
+def compared_rows(report: Report, code: str) -> list[tuple[str, str, str]]:
+    """The rows of one disclosure for a reader: (label, value, last year's value or nothing)."""
+    now, before = _lines(published(values(report)), code), previous_values(report)
+    if not before:
+        return [(line.label, line.value, "") for part in now for line in part]
+    if not any(now):
+        return []
+    return [row for part, old in zip(now, _lines(before, code), strict=True) for row in with_previous_year(part, old)]
+
+
 def capped_sections(report: Report) -> list[tuple[vsme.Disclosure, list[tuple[str, str]]]]:
     """The report cut down to the datapoints of the value-chain cap: (disclosure, [(label, value)]).
 
@@ -655,7 +700,8 @@ def capped_markdown(report: Report) -> str:
 
 def input_hash(report: Report, code: str, model: str) -> str:
     lines, derived, gaps = disclosure_inputs(report, code)
-    payload = json.dumps([PROMPT_VERSION, model, report.company.name, report.year, report.language, code, lines, derived, gaps])
+    payload = json.dumps([PROMPT_VERSION, model, report.company.name, report.year, report.language, code, lines, derived, gaps]
+                         + (["profile confidential"] if profile_is_confidential(report) else []))
     return hashlib.sha256(payload.encode()).hexdigest()
 
 
@@ -705,7 +751,7 @@ def _cell(text: str) -> str:
 def export_markdown(session: Session, report: Report) -> str:
     company = report.company
     drafts = published_drafts(session, report)
-    current, previous = published(values(report)), previous_values(report)
+    previous = previous_values(report)
     out = [
         f"# Sustainability report {report.year}: {company.name}",
         "",
@@ -720,9 +766,8 @@ def export_markdown(session: Session, report: Report) -> str:
             out += [draft.text.strip(), ""]
         lines, derived, gaps = disclosure_inputs(report, disclosure.code)
         if previous and (lines or derived):
-            pairs = zip(_lines(current, disclosure.code), _lines(previous, disclosure.code), strict=True)
             out += [f"| Datapoint | {report.year} | {report.year - 1} |", "|---|---|---|"]
-            out += ["| {} | {} | {} |".format(*map(_cell, row)) for now, before in pairs for row in with_previous_year(now, before)]
+            out += ["| {} | {} | {} |".format(*map(_cell, row)) for row in compared_rows(report, disclosure.code)]
             out.append("")
         elif lines or derived:
             out += ["| Datapoint | Value |", "|---|---|"]
